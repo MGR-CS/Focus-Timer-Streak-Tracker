@@ -27,7 +27,7 @@ export interface ControllerDeps {
 
 /**
  * Connects the pure rules to a clock and a repository. The host calls tick()
- * about once a second; how punctual it is does not matter, because elapsed
+ * every TICK_INTERVAL_MS; how punctual it is does not matter, because elapsed
  * time comes from the clock and not from counting ticks.
  *
  * Saving: Start and Resume take effect only once saved. Everything else takes

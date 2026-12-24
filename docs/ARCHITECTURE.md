@@ -1,7 +1,7 @@
 # Architecture
 
-Status: Phases 1 (design) and 2 (core engine) approved. Phase 3 (SQLite storage
-and crash recovery) built, awaiting review. No window yet.
+Status: Phases 1 to 3 (design, core engine, SQLite storage) approved. Phase 4 (the
+window) built, awaiting review. There is no installer yet.
 
 | Read this | For |
 |---|---|
@@ -42,7 +42,8 @@ on which it starts.
 Consequences, and how the app handles them:
 
 - **Paused overnight.** Start Thursday, pause, finish Friday: Thursday gets the
-  credit. The timer always shows "Counts toward Thu, Dec 24" so this is visible.
+  credit. On Friday the timer shows "Counts toward Thu, Dec 24"; while it is still
+  Thursday it shows nothing.
 - **Day ends mid-session, goal not yet met.** Under the PRD's formula the streak
   reads 0 until the session finishes, then returns. The engine reports this as
   `pending`, so the UI can show "0, or 15 if this session completes".
@@ -81,34 +82,38 @@ A **cycle** is a run of sessions with a break between each, so the default is:
 
 ## 4. Folder structure
 
-Files marked `*` exist now; the rest arrive in the phase shown.
-
 ```
-docs/ARCHITECTURE.md            *
+docs/ARCHITECTURE.md
 src/
   core/                         no Electron, React, Node or SQLite imports
-    types.ts                    *
-    ports.ts                    *
-    timer/transition.ts         *  state machine, including gap detection
-    timer/hydrate.ts            *  saved row -> starting state
-    timer/controller.ts         *  ticks, checkpoints, breaks, failed saves
-    cycle/cycle.ts              *  next session's place, break due or not
-    streak/logicalDate.ts       *
-    streak/computeStreak.ts     *
-    settings/settings.ts        *  defaults and limits
+    types.ts
+    ports.ts
+    timer/transition.ts         state machine, including gap detection
+    timer/hydrate.ts            saved row -> starting state
+    timer/controller.ts         ticks, checkpoints, breaks, failed saves
+    cycle/cycle.ts              next session's place, break due or not
+    streak/logicalDate.ts
+    streak/computeStreak.ts
+    settings/settings.ts        defaults and limits
   main/                         Electron main process
     persistence/
-      migrations/001_initial.sql  *
-      database.ts               *  open, PRAGMAs, migrate
-      sqliteRepository.ts       *  implements Repository
-    systemClock.ts              *  implements Clock
-    index.ts, ipcHandlers.ts    4
-  preload/index.ts              4  exposes FocusTimerApi
-  renderer/                     4  React UI
-  shared/ipc.ts                 *
-tests/
-  core/                         *  fake clock, fake repository
-  persistence/                  *  real temporary database files, process kills
+      migrations/001_initial.sql
+      database.ts               open, PRAGMAs, migrate
+      sqliteRepository.ts       implements Repository
+    systemClock.ts              implements Clock
+    appHost.ts                  commands in, snapshots out; no Electron
+    index.ts                    the only file that uses Electron's main API
+  preload/index.ts              exposes FocusTimerApi to the window
+  renderer/src/                 React
+    App, TimerView, DayProgress, LogView, SettingsView
+    text.ts, calendar.ts, goal.ts  wording, calendar and goal rules, without React
+    sounds.ts, playSound.ts     which sound to play; playing it
+  shared/ipc.ts
+tests/                          one folder per area; support/ holds shared fakes
+  core/                         fake clock, fake repository
+  persistence/                  real temporary database files, process kills
+  main/, renderer/              AppHost, wording, calendar
+  app/                          drives the real app (npm run test:app)
 ```
 
 Dependencies point inward: `renderer -> shared -> core` and `main -> core`.
@@ -222,10 +227,32 @@ memory on Windows will differ.
 - **SQLite was chosen.** One user, one writer, a few thousand rows a year.
   PostgreSQL's strengths (many users, network access) are not used here.
 
-## 9. PRD edge cases, all covered by tests
+## 9. The window
+
+- **It only draws.** The timer runs in the main process. The window sends a command
+  and draws the snapshot it gets back, so a slow window cannot affect a session.
+- **The main process ticks four times a second** and sends a snapshot only when a
+  displayed second, or anything else visible, changes.
+- **Closing the window quits.** A running session is saved as `PAUSED` first.
+  Minimising keeps it running, with the time left in the taskbar text.
+- **Sessions needed.** "1 of 3 sessions" is today's counted sessions plus however many
+  more, at the usual length, reach the daily goal. It is separate from the cycle, which
+  only decides when breaks come.
+- **Stop asks first, and pauses while it asks.** Keeping the session resumes it if it was
+  running.
+- **Sounds.** Two falling notes when a session ends and a break begins, two rising when
+  a break runs out, four rising when the last session of a cycle ends. They are
+  generated, not files. Stopping, skipping a break or sleeping through one is silent.
+- **Isolation.** The page is sandboxed, has no Node access, and can load only its own
+  files. Spell checking is off because Chromium would download dictionaries.
+- **Data** is in `focus-timer.db` in the app's data folder, on Windows
+  `%APPDATA%\Focus Timer`.
+
+## 10. PRD edge cases, all covered by tests
 
 The controller tests run twice: on an in-memory fake and on a real SQLite file.
-`tests/persistence/crash.test.ts` also kills a live process ten times.
+`tests/persistence/crash.test.ts` also kills a live process ten times, and
+`tests/app` kills, freezes and closes the real app mid-session.
 
 | PRD scenario | Expected result |
 |---|---|

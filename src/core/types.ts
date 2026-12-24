@@ -8,7 +8,8 @@ export type LogicalDate = string;
 /** UTC timestamp, YYYY-MM-DDTHH:MM:SS.sssZ. For display and audit, never for arithmetic. */
 export type UtcTimestamp = string;
 
-export const TICK_INTERVAL_MS = 1_000;
+/** Four times a second, so the display changes on time. Elapsed time never depends on this. */
+export const TICK_INTERVAL_MS = 250;
 export const CHECKPOINT_INTERVAL_MS = 5_000;
 /** A tick delta strictly greater than this is a gap: discard it and pause. */
 export const GAP_THRESHOLD_MS = 15_000;

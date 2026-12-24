@@ -1,0 +1,11 @@
+{
+  // The window: browser types, no Node.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"]
+  },
+  "include": ["src/renderer", "src/shared", "src/core"],
+  "exclude": []
+}

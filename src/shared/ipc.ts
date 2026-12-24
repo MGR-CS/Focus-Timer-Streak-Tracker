@@ -4,6 +4,9 @@
  */
 import type { AppSnapshot, CommandResult, DayRecord, LogicalDate, Settings, TimerState } from '../core/types.js';
 
+export const SNAPSHOT_CHANNEL = 'focus-timer:snapshot';
+export const channel = (name: string): string => `focus-timer:call:${name}`;
+
 export interface SessionLogEntry {
   readonly id: string;
   readonly status: Exclude<TimerState['status'], 'IDLE'>;

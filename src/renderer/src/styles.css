@@ -1,0 +1,118 @@
+/* B612 was drawn for aircraft cockpit displays: plain, and legible at a glance. */
+:root {
+  color-scheme: light dark;
+  --page: #f4f6f8;
+  --ink: #17263a;
+  --quiet: #56657a;
+  --line: #c9d1db;
+  --field: #ffffff;
+  --focus: #1d4f91;
+  --met: #1d4f91;
+  --panel: #dde4ec;
+  --track: #b9c5d3;
+  --rest: #1f6b5b;
+  --rest-panel: #cfe3dc;
+  --rest-track: #a9c8be;
+  --alert: #a32638;
+
+  font: 400 15px/1.5 'B612', sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1c2634;
+    --ink: #e6ebf2;
+    --quiet: #a3b0c2;
+    --line: #42506a;
+    --field: #28354a;
+    --focus: #5b95e6;
+    --met: #2f66b3;
+    --panel: #2e3c52;
+    --track: #46566f;
+    --rest: #5fc3a8;
+    --rest-panel: #1d4540;
+    --rest-track: #376660;
+    --alert: #f0909c;
+  }
+}
+
+* { box-sizing: border-box; }
+body, p, h2, h3, ul, fieldset { margin: 0; padding: 0; }
+h2, h3, legend { font-size: 1rem; font-weight: 700; }
+.quiet { color: var(--quiet); }
+
+button, input { font: inherit; color: inherit; }
+button {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.45; cursor: default; }
+input[type='number'], input[type='time'] {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--field);
+  color: var(--ink);
+}
+input[type='number'] { width: 5rem; }
+input[type='checkbox'] { width: 1.1rem; height: 1.1rem; accent-color: var(--focus); }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+nav { display: flex; gap: 1.25rem; padding: 0 1.25rem; }
+nav button { padding: 0.7rem 0 0.5rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--quiet); }
+nav button[aria-current] { border-color: currentColor; color: var(--ink); font-weight: 700; }
+nav button:focus-visible { outline-offset: -3px; }
+
+.alert { padding: 0.75rem 1.25rem; color: var(--alert); list-style: none; }
+
+.panel { padding: 1.25rem; background: var(--panel); }
+.panel.paused .clock { opacity: 0.55; }
+.panel.break { --panel: var(--rest-panel); --track: var(--rest-track); --focus: var(--rest); }
+.state { font-size: 1.25rem; font-weight: 700; }
+.clock { font-size: clamp(4rem, 24vw, 8rem); font-weight: 700; line-height: 1.15; margin-left: -0.04em; font-variant-numeric: tabular-nums; }
+.detail, .notice { margin-top: 0.75rem; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1.25rem; }
+.controls > p { flex-basis: 100%; }
+.primary { border-color: transparent; background: var(--ink); color: var(--page); font-weight: 700; }
+.length { display: flex; align-items: center; gap: 0.5rem; }
+
+.bar { position: relative; height: 0.75rem; border-radius: 3px; background: var(--track); overflow: hidden; }
+.panel .bar { margin-top: 0.75rem; }
+.fill { position: absolute; inset: 0 auto 0 0; background: var(--focus); }
+/* A gap in the bar, in the colour behind it. */
+.mark { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--page); }
+
+.day { display: grid; gap: 0.75rem; padding: 1.25rem; }
+.split { display: flex; justify-content: space-between; gap: 1rem; }
+
+.log { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 1.25rem; }
+.log header { display: flex; align-items: center; gap: 0.5rem; }
+.log header h2 { flex: 1; }
+.log header button { padding: 0.25rem 0.6rem; }
+table { width: 100%; border-collapse: collapse; }
+th { font-weight: 400; color: var(--quiet); text-align: left; }
+.calendar { table-layout: fixed; }
+.calendar td { padding: 2px; }
+.calendar th { padding: 0 0.4rem; }
+.calendar button { display: grid; width: 100%; min-height: 3rem; padding: 0.2rem 0.3rem; text-align: left; border-color: var(--line); line-height: 1.3; }
+.calendar small { font-size: 0.7rem; }
+.calendar .met { background: var(--met); border-color: var(--met); color: #fff; }
+.calendar .future { border-color: transparent; }
+.calendar [aria-current] span { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.calendar [aria-pressed='true'] { outline: 3px solid var(--ink); outline-offset: 0; }
+.sessions td, .sessions th { padding: 0.35rem 0.5rem 0.35rem 0; border-bottom: 1px solid var(--line); }
+
+.settings { display: grid; gap: 1.5rem; padding: 1.25rem; }
+.settings fieldset { display: grid; gap: 0.75rem; border: 0; min-width: 0; }
+.settings legend { padding: 0 0 0.75rem; }
+.settings label { display: flex; align-items: center; gap: 0.6rem; }
+.settings label:not(.check) > span:first-child { flex: 0 0 11rem; }
+.settings .alert { padding: 0; }
+.settings .controls { margin-top: 0; }
+.settings .controls > p { flex-basis: auto; }
