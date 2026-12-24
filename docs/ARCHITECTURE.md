@@ -1,0 +1,240 @@
+# Architecture
+
+Status: Phase 1 (design) approved. Phase 2 (core engine and tests) built,
+awaiting review. No database code or window yet.
+
+| Read this | For |
+|---|---|
+| [`001_initial.sql`](../src/main/persistence/migrations/001_initial.sql) | Exact database schema |
+| [`types.ts`](../src/core/types.ts) | Timer states, events, streak types |
+| [`ports.ts`](../src/core/ports.ts) | What the core needs from the outside |
+| [`ipc.ts`](../src/shared/ipc.ts) | What the window may ask the main process |
+
+## 1. Decisions
+
+| # | Topic | Status |
+|---|---|---|
+| 1 | Electron + React + TypeScript | **Chosen by you** |
+| 2 | Database: SQLite through better-sqlite3 | **Chosen by you**, section 8 |
+| 3 | The user sets what time a day starts | **Chosen by you**, section 2 |
+| 4 | 25 min sessions, 5 min breaks; on/off, number and length adjustable | **Chosen by you**, section 3 |
+| 5 | A session belongs to the day it started | Approved with Phase 1, section 2 |
+| 6 | New column `sessions.credited_ms` | **Approved by you.** Records what a session counted for when it ended, so toggling `count_partial_abandoned` cannot rewrite past streaks. |
+
+Changes from the PRD: `day_rollover_hour` becomes `day_start_minute`, so any
+time such as 04:30 works; the default session is 25 minutes, not 50.
+
+## 2. The day-boundary rule
+
+The user picks the time a day starts (default 00:00). One day ends exactly when
+the next starts, so there is one setting. A day is named after the calendar date
+on which it starts.
+
+> **A session's full credit goes to the logical day on which it started.**
+> The date is fixed at Start and never changes.
+
+| Day starts at | Session | Credited to |
+|---|---|---|
+| 00:00 | Thu 23:45 to Fri 00:10 | Thursday, all 25 min |
+| 04:30 | Fri 01:00 to Fri 01:25 | Thursday, all 25 min |
+| 04:30 | Fri 04:15 to Fri 04:40 | Thursday, all 25 min |
+
+Consequences, and how the app handles them:
+
+- **Paused overnight.** Start Thursday, pause, finish Friday: Thursday gets the
+  credit. The timer always shows "Counts toward Thu, Dec 24" so this is visible.
+- **Day ends mid-session, goal not yet met.** Under the PRD's formula the streak
+  reads 0 until the session finishes, then returns. The engine reports this as
+  `pending`, so the UI can show "0, or 15 if this session completes".
+- **Changing the day start or time zone** affects only new sessions. "Today" is
+  re-evaluated at once.
+
+*Alternative:* split at the boundary. It credits each day more literally, but
+needs an extra table (per-day segments of a session) plus changes to the timer
+and log. The PRD's edge-case table also mentions the date "at session logging";
+this rule reads that as the moment the session is created.
+
+## 3. Sessions, breaks and cycles
+
+| Setting | Default | Range |
+|---|---|---|
+| `default_session_minutes` | 25 | 1 to 600 |
+| `breaks_enabled` | on | on / off |
+| `break_count` | 3 | 1 to 20 |
+| `break_minutes` | 5 | 1 to 120 |
+
+A **cycle** is a run of sessions with a break between each, so the default is:
+
+```
+25 focus - 5 break - 25 focus - 5 break - 25 focus - 5 break - 25 focus - done
+```
+
+- When a session completes and a break is due, **the break starts by itself** and
+  can be skipped. The next focus session **waits for a click**, so focus time is
+  never credited while nobody is there.
+- Breaks add nothing to the daily total and are not logged.
+- Stopping a session, or starting one on a new day, begins a new cycle.
+- With breaks off, every session stands alone.
+- A restart keeps the place in the cycle, because each session stores it. A break
+  in progress is dropped.
+- Changed settings apply from the next session or break.
+
+## 4. Folder structure
+
+Files marked `*` exist now; the rest arrive in the phase shown.
+
+```
+docs/ARCHITECTURE.md            *
+src/
+  core/                         no Electron, React, Node or SQLite imports
+    types.ts                    *
+    ports.ts                    *
+    timer/transition.ts         *  state machine, including gap detection
+    timer/hydrate.ts            *  saved row -> starting state
+    timer/controller.ts         *  ticks, checkpoints, breaks, failed saves
+    cycle/cycle.ts              *  next session's place, break due or not
+    streak/logicalDate.ts       *
+    streak/computeStreak.ts     *
+    settings/settings.ts        *  defaults and limits
+  main/                         Electron main process
+    persistence/
+      migrations/001_initial.sql  *
+      database.ts               3  open, PRAGMAs, migrate
+      sqliteRepository.ts       3  implements Repository
+    systemClock.ts              3  implements Clock
+    index.ts, ipcHandlers.ts    4
+  preload/index.ts              4  exposes FocusTimerApi
+  renderer/                     4  React UI
+  shared/ipc.ts                 *
+tests/
+  core/                         *  fake clock, fake repository
+  persistence/                  3  real temporary database files
+```
+
+Dependencies point inward: `renderer -> shared -> core` and `main -> core`.
+
+## 5. Timer state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> RUNNING: START
+    RUNNING --> RUNNING: TICK
+    RUNNING --> PAUSED: PAUSE / sleep / gap over 15 s
+    PAUSED --> RUNNING: RESUME
+    RUNNING --> COMPLETED: elapsed reaches target
+    RUNNING --> ABANDONED: ABANDON
+    PAUSED --> ABANDONED: ABANDON
+    COMPLETED --> IDLE: ACKNOWLEDGE
+    ABANDONED --> IDLE: ACKNOWLEDGE
+```
+
+Any other pairing returns `ILLEGAL_TRANSITION` and leaves the state untouched.
+`ACKNOWLEDGE` is added because the PRD gives no route from a finished session
+back to `IDLE`. A break runs while the timer is `COMPLETED`, so the five states
+stay as specified.
+
+While `RUNNING`, `TICK`, `PAUSE` and `ABANDON` all begin with the same step:
+
+```
+delta = at.monoMs - lastTickMonoMs
+if delta < 0 or delta > 15 000: discard delta, keep the old heartbeat
+                                (TICK and PAUSE give PAUSED, reason GAP;
+                                 ABANDON gives ABANDONED)
+else: elapsed = min(elapsed + delta, target)
+      if elapsed == target: COMPLETED
+```
+
+So pausing half a second after a tick keeps that half second, and pressing
+Pause just after waking cannot credit the time asleep.
+
+## 6. Sleep, crash and power loss
+
+| Event | What happens |
+|---|---|
+| Sleep signal received | `PAUSE` immediately (Electron `powerMonitor`) |
+| Sleep signal missed | The first tick after waking sees the gap and pauses |
+| Normal quit | `PAUSE` with reason `APP_QUIT`, saved before exit |
+| Crash or power loss | On relaunch, a `RUNNING` row loads as `PAUSED` at its last checkpoint |
+
+- **Checkpoint every 5 s**, inside the PRD's 10 s accuracy limit.
+- **Gap detection fits Windows.** Its high-resolution counter keeps counting
+  through sleep and ignores clock changes [1], so sleep shows up as one large
+  delta. Some other systems' counters stop during sleep. There no time would be
+  added, but pausing would rely on the sleep signal.
+- **A sleep of 15 s or less** may be credited, since it looks like a slow tick.
+- **One app instance only**, so two processes never tick the same session.
+
+Connection settings (SQLite), applied each time the database is opened:
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous  = FULL;   -- WAL with NORMAL can lose recent commits on power loss [2]
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 2000;
+```
+
+**When a save fails** (disk full, file locked):
+
+- Start and Resume are refused, so nothing runs that was never recorded.
+- Everything else takes effect at once and the save is retried on every tick. The
+  snapshot carries `saveError` so the UI can show it.
+- A finished session cannot be dismissed or replaced until it is saved.
+
+## 7. Goals and streaks
+
+- **Goal snapshots.** Today's `daily_goals` row is created at launch, at the start
+  of a new day, or when a session starts. Changing the goal updates today and
+  later only.
+- **Raising today's goal** can un-qualify today. It cannot touch past days.
+- **Qualified** means `credited_ms >= goal_minutes * 60 000`, compared exactly.
+  59 min 59 s does not qualify, and the UI rounds down so it never shows 60.
+- **Days with no row** (app never opened) are not qualified.
+- **No stored streak.** It is recomputed from the `daily_log` view.
+- **Stopped sessions stay in the log** even when they count for nothing.
+
+The database itself also refuses: a second active session, edits to or deletion
+of finished sessions, falling `elapsed_ms`, impossible dates, and `COMPLETED`
+rows that did not reach their target.
+
+## 8. Why SQLite
+
+PostgreSQL was considered and measured on Linux with 200 single-row commits;
+memory on Windows will differ.
+
+| | SQLite (better-sqlite3) | Embedded PostgreSQL (PGlite 0.6.4) | Bundled PostgreSQL 19 server |
+|---|---|---|---|
+| Survives an app crash | Yes, documented [2]; not tested | Yes (3 forced kills, no loss) | Yes, by design; not tested |
+| Flushes commits to disk | Yes: 209 flushes | **No: 0 flushes** | Yes, by default; not tested |
+| Memory | about 13 MB over bare Node | about 330 MB over bare Node | about 30 MB, in 8 processes |
+| Database files when empty | under 1 MB | about 39 MB | about 40 MB, plus 61 MB of program files |
+| App must also handle | nothing | asynchronous writes | starting, stopping and securing a server; data upgrades between major versions |
+
+- **PGlite is ruled out** by the crash-safe requirement: with nothing flushed, a
+  power cut can lose or damage recent data.
+- **A bundled server works**, but adds moving parts that can fail at launch.
+- **SQLite was chosen.** One user, one writer, a few thousand rows a year.
+  PostgreSQL's strengths (many users, network access) are not used here.
+
+## 9. PRD edge cases, all covered by tests in `tests/core`
+
+| PRD scenario | Expected result |
+|---|---|
+| Paused 3 hours at 22:00 left | Still exactly 22:00 left; resumes from there |
+| Sleep, or crash mid-session | `PAUSED`; gap discarded; loss of at most 10 s |
+| Tick delta of exactly 15 000 ms / 15 001 ms | Credited / discarded and paused |
+| Goal met 23:50, checked 00:01 | Streak unchanged; new day in progress |
+| Session crossing the day start | All of it on the start day; `pending` in between |
+| Goal raised or lowered mid-week | Earlier days keep their snapshot |
+| Day start at 04:30: 04:29 / 04:30 | Previous day / new day |
+| 3 breaks, 25/5 | 4 sessions, a break after 1, 2 and 3, none after 4 |
+| Breaks off; settings changed mid-cycle; restart mid-cycle | As in section 3 |
+| Clock change, DST, time zone travel | `elapsed_ms` unaffected |
+
+**Known limit:** flying east across the date line can skip a calendar date, and
+a skipped date breaks the streak like any other missed day.
+
+## Sources
+
+1. Microsoft, [Acquiring high-resolution time stamps](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps)
+2. SQLite, [PRAGMA synchronous](https://www.sqlite.org/pragma.html)

@@ -1,0 +1,197 @@
+/**
+ * Domain types for the timer and streak engine.
+ * src/core imports nothing from Electron, React, Node or SQLite.
+ */
+
+/** Calendar day credited, YYYY-MM-DD. */
+export type LogicalDate = string;
+/** UTC timestamp, YYYY-MM-DDTHH:MM:SS.sssZ. For display and audit, never for arithmetic. */
+export type UtcTimestamp = string;
+
+export const TICK_INTERVAL_MS = 1_000;
+export const CHECKPOINT_INTERVAL_MS = 5_000;
+/** A tick delta strictly greater than this is a gap: discard it and pause. */
+export const GAP_THRESHOLD_MS = 15_000;
+
+/* ---------- Timer state machine ---------- */
+
+/** A cycle is a run of sessions with a break between each: 3 breaks, 4 sessions. */
+export interface CycleSlot {
+  readonly cycleId: string;
+  /** 1 for the first session of the cycle. */
+  readonly position: number;
+}
+
+export interface SessionProgress {
+  readonly id: string;
+  readonly logicalDate: LogicalDate;
+  readonly cycle: CycleSlot;
+  readonly targetMs: number;
+  readonly elapsedMs: number;
+  readonly startedAt: UtcTimestamp;
+  readonly lastHeartbeatAt: UtcTimestamp;
+}
+
+export type PauseReason = 'USER' | 'SUSPEND' | 'GAP' | 'APP_QUIT' | 'CRASH_RECOVERY' | 'RESTORED';
+
+/** `status` decides which fields exist, so invalid combinations do not compile. */
+export type TimerState =
+  | { readonly status: 'IDLE' }
+  | {
+      readonly status: 'RUNNING';
+      readonly session: SessionProgress;
+      /** In memory only: monotonic readings mean nothing after a restart. */
+      readonly lastTickMonoMs: number;
+    }
+  | { readonly status: 'PAUSED'; readonly session: SessionProgress; readonly reason: PauseReason }
+  | { readonly status: 'COMPLETED'; readonly session: SessionProgress; readonly completedAt: UtcTimestamp }
+  | { readonly status: 'ABANDONED'; readonly session: SessionProgress; readonly creditedMs: number };
+
+export type TimerStatus = TimerState['status'];
+
+/** Both clocks read together. Only `monoMs`, a whole number, is used to measure duration. */
+export interface Instant {
+  readonly monoMs: number;
+  readonly utc: UtcTimestamp;
+}
+
+export type TimerEvent =
+  | {
+      readonly type: 'START';
+      readonly at: Instant;
+      readonly id: string;
+      readonly targetMs: number;
+      readonly logicalDate: LogicalDate;
+      readonly cycle: CycleSlot;
+    }
+  | { readonly type: 'TICK'; readonly at: Instant }
+  | { readonly type: 'PAUSE'; readonly at: Instant; readonly reason: 'USER' | 'SUSPEND' | 'APP_QUIT' }
+  | { readonly type: 'RESUME'; readonly at: Instant }
+  | { readonly type: 'ABANDON'; readonly at: Instant; readonly creditPartial: boolean }
+  /** COMPLETED or ABANDONED back to IDLE, once the user has seen the result. */
+  | { readonly type: 'ACKNOWLEDGE' };
+
+export type TransitionResult =
+  | {
+      readonly ok: true;
+      readonly state: TimerState;
+      /** PROGRESS: save if a checkpoint is due. TRANSITION: save now. */
+      readonly change: 'NONE' | 'PROGRESS' | 'TRANSITION';
+    }
+  | {
+      readonly ok: false;
+      readonly error: 'ILLEGAL_TRANSITION' | 'INVALID_TARGET';
+      readonly from: TimerStatus;
+      readonly event: TimerEvent['type'];
+    };
+
+/** Pure: same inputs, same output. Reads no clock and writes nothing. */
+export type Transition = (state: TimerState, event: TimerEvent) => TransitionResult;
+
+/** Startup: no row gives IDLE; a RUNNING or PAUSED row always gives PAUSED. */
+export type Hydrate = (row: ActiveSessionRow | null) => TimerState;
+
+export interface ActiveSessionRow {
+  readonly status: 'RUNNING' | 'PAUSED';
+  readonly session: SessionProgress;
+}
+
+/* ---------- Breaks and cycles ---------- */
+
+/**
+ * Break countdown. ON only while the timer is COMPLETED. In memory only; never
+ * logged or credited, so time asleep simply counts as break time.
+ */
+export type BreakState =
+  | { readonly status: 'OFF' }
+  | { readonly status: 'ON'; readonly endsAtMonoMs: number };
+
+export interface LastSession {
+  readonly cycle: CycleSlot;
+  readonly status: 'COMPLETED' | 'ABANDONED';
+  readonly logicalDate: LogicalDate;
+}
+
+/**
+ * Pure. Continues the cycle if breaks are on, the last session was COMPLETED
+ * today, and its position <= breakCount. Otherwise position 1 with `newCycleId`.
+ */
+export type NextCycleSlot = (
+  last: LastSession | null,
+  settings: Settings,
+  today: LogicalDate,
+  newCycleId: string,
+) => CycleSlot;
+
+/** Pure. Break length after a completed session, or null if none is due. */
+export type BreakAfter = (completedPosition: number, settings: Settings) => number | null;
+
+/* ---------- Days and streaks ---------- */
+
+/** Local wall-clock fields; `month` is 1-12. */
+export interface LocalTime {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hour: number;
+  readonly minute: number;
+}
+
+/** A time before the day start gives the previous calendar date. Works on date fields, so DST cannot skew it. */
+export type ToLogicalDate = (local: LocalTime, dayStartMinute: number) => LogicalDate;
+
+/** One row of the daily_log view. */
+export interface DayRecord {
+  readonly logicalDate: LogicalDate;
+  readonly goalMinutes: number;
+  readonly creditedMs: number;
+  readonly sessionCount: number;
+}
+
+/** Exact: creditedMs >= goalMinutes * 60_000. Minutes are never rounded first. */
+export type IsQualified = (day: DayRecord) => boolean;
+
+export interface StreakResult {
+  readonly currentStreak: number;
+  readonly todayQualified: boolean;
+  /** Set when finishing a session opened on an earlier day would lengthen the streak. */
+  readonly pending: { readonly logicalDate: LogicalDate; readonly streakIfCompleted: number } | null;
+}
+
+/** Pure. A date missing from `days` is not qualified. */
+export type ComputeStreak = (
+  days: readonly DayRecord[],
+  today: LogicalDate,
+  openSession: SessionProgress | null,
+) => StreakResult;
+
+/* ---------- Settings ---------- */
+
+export interface Settings {
+  readonly defaultSessionMinutes: number;
+  readonly breaksEnabled: boolean;
+  /** Breaks per cycle; a cycle has breakCount + 1 sessions. */
+  readonly breakCount: number;
+  readonly breakMinutes: number;
+  readonly dailyGoalMinutes: number;
+  /** Minutes after local midnight when a new day starts, 0-1439. */
+  readonly dayStartMinute: number;
+  readonly countPartialAbandoned: boolean;
+}
+
+/* ---------- What the app shows ---------- */
+
+export interface AppSnapshot {
+  readonly timer: TimerState;
+  readonly today: DayRecord;
+  readonly streak: StreakResult;
+  readonly breakRemainingMs: number | null;
+  /** For "Session 2 of 4"; total is 1 when breaks are off. */
+  readonly cycle: { readonly position: number; readonly total: number };
+  /** Why the latest save failed, or null. It is retried on every tick. */
+  readonly saveError: string | null;
+}
+
+export type CommandResult =
+  | { readonly ok: true; readonly snapshot: AppSnapshot }
+  | { readonly ok: false; readonly message: string };
