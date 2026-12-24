@@ -1,0 +1,33 @@
+appId: io.github.mgr-cs.focus-timer
+productName: Focus Timer
+directories:
+  output: dist
+
+# Only what runs: the built app and better-sqlite3's ready-made Windows binary.
+files:
+  - out/**
+  - package.json
+  - '!node_modules/better-sqlite3/{deps,src}/**'
+  - '!node_modules/better-sqlite3/prebuilds/{darwin,linux,win32-arm64}*'
+  - '!node_modules/node-addon-api/**'
+extraResources:
+  - from: node_modules/@fontsource/b612/LICENSE
+    to: B612-font-LICENSE.txt
+
+# better-sqlite3 needs no compiling, which would require Visual Studio.
+npmRebuild: false
+# The app is in English only, so leave out Chromium's other languages.
+electronLanguages: [en-US]
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+nsis:
+  # For the current user only, so no administrator password is needed.
+  oneClick: true
+  perMachine: false
+  artifactName: Focus-Timer-Setup-${version}.${ext}
+  # Uninstalling never deletes sessions and streaks.
+  deleteAppDataOnUninstall: false
+publish: null

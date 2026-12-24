@@ -1,7 +1,7 @@
 # Architecture
 
 Status: Phases 1 to 3 (design, core engine, SQLite storage) approved. Phase 4 (the
-window) built, awaiting review. There is no installer yet.
+window) and a Windows installer are built.
 
 | Read this | For |
 |---|---|
@@ -248,7 +248,14 @@ memory on Windows will differ.
 - **Data** is in `focus-timer.db` in the app's data folder, on Windows
   `%APPDATA%\Focus Timer`.
 
-## 10. PRD edge cases, all covered by tests
+## 10. The installer
+
+`electron-builder.yml` packages `out/` and better-sqlite3 into one NSIS installer. It
+installs for the current user, so it needs no administrator password. It is not signed.
+Nothing is compiled: better-sqlite3's ready-made Windows binary is copied in. There are
+no automatic updates, because the app never goes online.
+
+## 11. PRD edge cases, all covered by tests
 
 The controller tests run twice: on an in-memory fake and on a real SQLite file.
 `tests/persistence/crash.test.ts` also kills a live process ten times, and

@@ -19,6 +19,21 @@ the app.
 Closing the window pauses the session and saves it. Minimise it to keep the timer
 running.
 
+## Make the installer
+
+On Windows:
+
+```
+npm run installer
+```
+
+This creates `dist/Focus-Timer-Setup-<version>.exe`. For a new release, raise `version`
+in `package.json` first. Installing over an older version keeps your sessions, and so
+does uninstalling.
+
+The installer is not signed, so Windows may show "Windows protected your PC". Choose
+**More info**, then **Run anyway**.
+
 ## Work on it
 
 ```
