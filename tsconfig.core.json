@@ -1,0 +1,7 @@
+{
+  // Checks the core on its own, without Node types, so it cannot start to
+  // depend on Node, Electron or SQLite by accident.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": [] },
+  "include": ["src/core", "src/shared"]
+}

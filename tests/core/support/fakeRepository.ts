@@ -1,28 +1,22 @@
-import type { Repository } from '../../../src/core/ports.js';
 import { DEFAULT_SETTINGS } from '../../../src/core/settings/settings.js';
 import type {
   ActiveSessionRow,
   DayRecord,
   LastSession,
   LogicalDate,
-  SessionProgress,
   Settings,
   TimerState,
 } from '../../../src/core/types.js';
+import type { Row, TestRepository } from './testRepository.js';
 
 type SavedState = Exclude<TimerState, { status: 'IDLE' }>;
-export interface Row {
-  readonly status: SavedState['status'];
-  readonly session: SessionProgress;
-  readonly creditedMs: number;
-}
 
 /** In-memory stand-in that enforces the same rules as 001_initial.sql. */
-export class FakeRepository implements Repository {
+export class FakeRepository implements TestRepository {
   readonly rows: Row[] = [];
   readonly goals = new Map<LogicalDate, number>();
   settings: Settings;
-  /** While true every write throws, like a full or locked disk. */
+  readonly failureMessage = 'disk full';
   failing = false;
   saves = 0;
 
@@ -30,14 +24,15 @@ export class FakeRepository implements Repository {
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
   }
 
-  /** The most recent row. */
   get row(): Row {
     const row = this.rows.at(-1);
     if (row === undefined) throw new Error('no session saved');
     return row;
   }
 
-  /** Records an already finished day, for streak history. */
+  /** Memory survives a pretend restart as it is. */
+  reopen(): void {}
+
   addDay(logicalDate: LogicalDate, creditedMinutes: number, goalMinutes = 60): void {
     const elapsedMs = creditedMinutes * 60_000;
     const stamp = `${logicalDate}T01:00:00.000Z`;
@@ -129,7 +124,7 @@ export class FakeRepository implements Repository {
   }
 
   private write(): void {
-    if (this.failing) throw new Error('disk full');
+    if (this.failing) throw new Error(this.failureMessage);
   }
 
   private checked(state: SavedState): Row {

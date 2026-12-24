@@ -1,7 +1,7 @@
 # Architecture
 
-Status: Phase 1 (design) approved. Phase 2 (core engine and tests) built,
-awaiting review. No database code or window yet.
+Status: Phases 1 (design) and 2 (core engine) approved. Phase 3 (SQLite storage
+and crash recovery) built, awaiting review. No window yet.
 
 | Read this | For |
 |---|---|
@@ -99,16 +99,16 @@ src/
   main/                         Electron main process
     persistence/
       migrations/001_initial.sql  *
-      database.ts               3  open, PRAGMAs, migrate
-      sqliteRepository.ts       3  implements Repository
-    systemClock.ts              3  implements Clock
+      database.ts               *  open, PRAGMAs, migrate
+      sqliteRepository.ts       *  implements Repository
+    systemClock.ts              *  implements Clock
     index.ts, ipcHandlers.ts    4
   preload/index.ts              4  exposes FocusTimerApi
   renderer/                     4  React UI
   shared/ipc.ts                 *
 tests/
   core/                         *  fake clock, fake repository
-  persistence/                  3  real temporary database files
+  persistence/                  *  real temporary database files, process kills
 ```
 
 Dependencies point inward: `renderer -> shared -> core` and `main -> core`.
@@ -174,6 +174,12 @@ PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 2000;
 ```
 
+**Opening the database.** Migrations run in order, each in one transaction, and
+`PRAGMA user_version` counts those applied. A failed migration changes nothing. A
+file that is not a database, or that a newer version of the app created, is
+refused and never overwritten. The SQL is built into the bundle through Vite's
+`?raw` import, so there is no separate file to ship.
+
 **When a save fails** (disk full, file locked):
 
 - Start and Resume are refused, so nothing runs that was never recorded.
@@ -204,7 +210,7 @@ memory on Windows will differ.
 
 | | SQLite (better-sqlite3) | Embedded PostgreSQL (PGlite 0.6.4) | Bundled PostgreSQL 19 server |
 |---|---|---|---|
-| Survives an app crash | Yes, documented [2]; not tested | Yes (3 forced kills, no loss) | Yes, by design; not tested |
+| Survives an app crash | Yes (10 forced kills, no more than 10 s lost) | Yes (3 forced kills, no loss) | Yes, by design; not tested |
 | Flushes commits to disk | Yes: 209 flushes | **No: 0 flushes** | Yes, by default; not tested |
 | Memory | about 13 MB over bare Node | about 330 MB over bare Node | about 30 MB, in 8 processes |
 | Database files when empty | under 1 MB | about 39 MB | about 40 MB, plus 61 MB of program files |
@@ -216,7 +222,10 @@ memory on Windows will differ.
 - **SQLite was chosen.** One user, one writer, a few thousand rows a year.
   PostgreSQL's strengths (many users, network access) are not used here.
 
-## 9. PRD edge cases, all covered by tests in `tests/core`
+## 9. PRD edge cases, all covered by tests
+
+The controller tests run twice: on an in-memory fake and on a real SQLite file.
+`tests/persistence/crash.test.ts` also kills a live process ten times.
 
 | PRD scenario | Expected result |
 |---|---|
