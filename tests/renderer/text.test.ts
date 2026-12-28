@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { AppSnapshot, TimerState } from '../../src/core/types.js';
-import { describeTimer, formatClock, formatDay, formatDuration, settingProblems } from '../../src/renderer/src/text.js';
+import { describeOverlay, describeTimer, formatClock, formatDay, formatDuration, settingProblems } from '../../src/renderer/src/text.js';
 import { at, day, minutes, paused, running, session, settings } from '../core/support/builders.js';
 
 const snapshot = (timer: TimerState, over: Partial<AppSnapshot> = {}): AppSnapshot => ({
@@ -89,4 +89,13 @@ test('settingProblems says how to fix each value', () => {
     'Number of breaks must be a whole number from 1 to 20.',
     'Daily goal must be a whole number from 1 to 1440.',
   ]);
+});
+
+test('the time\'s-up window says what ended and what comes next', () => {
+  const done: TimerState = { status: 'COMPLETED', session: session(), completedAt: at(0).utc };
+  const words = (over: Partial<AppSnapshot>) => describeOverlay(snapshot(done, over));
+  expect(words({ breakRemainingMs: 299_000 })).toEqual({ title: 'Session done', detail: 'Break: 4:59 left' });
+  expect(words({})).toEqual({ title: 'Break over', detail: 'Ready for the next session?' });
+  expect(words({ cycle: { position: 4, total: 4 } }).detail).toBe('That was the last one of this cycle.');
+  expect(words({ cycle: { position: 1, total: 1 } })).toEqual({ title: 'Session done', detail: 'Well done.' });
 });

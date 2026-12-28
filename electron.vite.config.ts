@@ -21,5 +21,10 @@ export default defineConfig({
     // A sandboxed preload script must be CommonJS.
     build: { rolldownOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } } },
   },
-  renderer: { plugins: [react(), contentSecurityPolicy] },
+  renderer: {
+    plugins: [react(), contentSecurityPolicy],
+    build: {
+      rolldownOptions: { input: { index: 'src/renderer/index.html', overlay: 'src/renderer/overlay.html' } },
+    },
+  },
 });

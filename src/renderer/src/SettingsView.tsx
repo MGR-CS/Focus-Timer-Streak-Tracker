@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { SETTING_LIMITS } from '../../core/settings/settings.js';
 import type { CommandResult, Settings } from '../../core/types.js';
+import { playSound } from './playSound.js';
 import { settingProblems } from './text.js';
 
 interface Props {
@@ -10,6 +11,8 @@ interface Props {
 }
 
 type MinuteOrCount = 'defaultSessionMinutes' | 'breakCount' | 'breakMinutes' | 'dailyGoalMinutes';
+
+type Switch = 'soundEnds' | 'soundAlmostUp' | 'soundTicking' | 'soundButtons' | 'overlayEnabled';
 
 const toTime = (minute: number): string =>
   Number.isNaN(minute) ? '' : `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
@@ -28,8 +31,10 @@ export function SettingsView({ settings, run, onSaved }: Props) {
   const save = async (): Promise<void> => {
     const found = settingProblems(draft);
     setProblems(found);
-    if (found.length === 0 && (await run(window.focusTimer.saveSettings(draft)))) {
-      onSaved(draft);
+    // The mute button beside the tabs saves by itself, so never undo it from here.
+    const next = { ...draft, soundMuted: settings.soundMuted };
+    if (found.length === 0 && (await run(window.focusTimer.saveSettings(next)))) {
+      onSaved(next);
       setSaved(true);
     }
   };
@@ -46,6 +51,13 @@ export function SettingsView({ settings, run, onSaved }: Props) {
         onChange={(event) => change({ [key]: event.target.value === '' ? Number.NaN : Number(event.target.value) })}
       />
       <span className="quiet">{unit}</span>
+    </label>
+  );
+
+  const checkbox = (key: Switch, label: string): ReactNode => (
+    <label className="check">
+      <input type="checkbox" checked={draft[key]} onChange={(event) => change({ [key]: event.target.checked })} />
+      <span>{label}</span>
     </label>
   );
 
@@ -98,6 +110,33 @@ export function SettingsView({ settings, run, onSaved }: Props) {
           <span>Count the time from sessions I stop early</span>
         </label>
         <p className="quiet">This affects sessions you stop from now on, not earlier ones.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Alerts and sounds</legend>
+        {checkbox('overlayEnabled', "Show a window on top of other apps when time is up")}
+        <div className="volume">
+          <label>
+            <span>Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={draft.soundVolume}
+              onChange={(event) => change({ soundVolume: Number(event.target.value) })}
+            />
+            <span className="quiet">{draft.soundVolume}</span>
+          </label>
+          <button type="button" onClick={() => playSound('sessionEnd', draft.soundVolume)}>
+            Test sound
+          </button>
+        </div>
+        {settings.soundMuted && <p className="quiet">Sounds are muted. Unmute them with the speaker button at the top.</p>}
+        {checkbox('soundEnds', 'When a session or break ends')}
+        {checkbox('soundAlmostUp', 'When one minute is left')}
+        {checkbox('soundTicking', 'Ticking while I focus')}
+        {checkbox('soundButtons', 'Pointing at and pressing buttons')}
       </fieldset>
 
       {problems.length > 0 && (

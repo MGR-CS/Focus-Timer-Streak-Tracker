@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, session } from 'electron';
+import { app, type BrowserWindow, dialog, ipcMain, powerMonitor, session } from 'electron';
+import { overlayAfter } from '../core/moments.js';
 import { TimerController } from '../core/timer/controller.js';
-import { TICK_INTERVAL_MS } from '../core/types.js';
+import { type AppSnapshot, TICK_INTERVAL_MS } from '../core/types.js';
 import { channel, SNAPSHOT_CHANNEL } from '../shared/ipc.js';
 import { AppHost } from './appHost.js';
 import { openDatabase } from './persistence/database.js';
 import { SqliteRepository } from './persistence/sqliteRepository.js';
 import { SystemClock } from './systemClock.js';
+import { createMainWindow, createOverlay } from './windows.js';
 
 // Two copies must never run the same timer.
 if (!app.requestSingleInstanceLock()) {
@@ -18,6 +20,8 @@ if (!app.requestSingleInstanceLock()) {
 
 function launch(): void {
   let window: BrowserWindow | null = null;
+  let overlay: BrowserWindow | null = null;
+  let latest: AppSnapshot | null = null;
   let host: AppHost;
   let closeDatabase: () => void;
 
@@ -28,7 +32,16 @@ function launch(): void {
     const repository = new SqliteRepository(db);
     const controller = new TimerController({ clock: new SystemClock(), repository, newId: randomUUID });
     host = new AppHost(controller, repository, (snapshot) => {
-      if (window !== null && !window.isDestroyed()) window.webContents.send(SNAPSHOT_CHANNEL, snapshot);
+      for (const target of [window, overlay]) target?.webContents.send(SNAPSHOT_CHANNEL, snapshot);
+
+      const wanted = overlayAfter(overlay !== null, latest, snapshot) && controller.getSettings().overlayEnabled;
+      latest = snapshot;
+      if (!wanted) overlay?.destroy();
+      else if (overlay === null) {
+        overlay = createOverlay();
+        // Also how the window's own close button works: it simply closes itself.
+        overlay.on('closed', () => (overlay = null));
+      } else overlay.moveTop();
     });
   } catch (error) {
     // Never repair or replace the file: it may hold the only copy of the log.
@@ -49,7 +62,12 @@ function launch(): void {
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setSpellCheckerLanguages([]);
 
-  window = createWindow();
+  window = createMainWindow();
+  // The time's-up window must not keep the app alive by itself.
+  window.on('closed', () => {
+    window = null;
+    app.quit();
+  });
   // Windows logging off or shutting down does not go through 'before-quit'.
   window.on('session-end', () => host.pauseIfRunning('APP_QUIT'));
   app.on('second-instance', () => {
@@ -57,39 +75,9 @@ function launch(): void {
     window?.focus();
   });
 
-  app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
     clearInterval(ticking);
     host.pauseIfRunning('APP_QUIT');
   });
   app.on('will-quit', () => closeDatabase());
-}
-
-function createWindow(): BrowserWindow {
-  const window = new BrowserWindow({
-    width: 440,
-    height: 660,
-    minWidth: 360,
-    minHeight: 480,
-    title: 'Focus Timer',
-    autoHideMenuBar: true,
-    show: false,
-    webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: false,
-    },
-  });
-  window.once('ready-to-show', () => window.show());
-
-  // The app is one local page: it never opens or visits anything else.
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event) => event.preventDefault());
-
-  const devServer = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devServer !== undefined) void window.loadURL(devServer);
-  else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'));
-  return window;
 }

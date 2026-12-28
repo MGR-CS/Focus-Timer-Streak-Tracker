@@ -28,6 +28,13 @@ test('every setting survives saving and loading', () => {
     dailyGoalMinutes: 90,
     dayStartMinute: 270,
     countPartialAbandoned: true,
+    soundVolume: 80,
+    soundMuted: true,
+    soundEnds: false,
+    soundAlmostUp: false,
+    soundTicking: true,
+    soundButtons: true,
+    overlayEnabled: false,
   };
   repository.saveSettings(changed, '2026-12-24');
   expect(repository.loadSettings()).toEqual(changed);

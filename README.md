@@ -49,4 +49,5 @@ npm run typecheck
 - Screens: `src/renderer/src`
 
 Your sessions are in `focus-timer.db`, on Windows in `%APPDATA%\Focus Timer`.
-`npm start` and `npm run dev` share it; the tests never touch it.
+`npm start` and `npm run dev` share it; the tests never touch it. Before an update changes
+the file, the app saves a copy beside it as `focus-timer.db.backup-v1`.

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { Repository } from '../../core/ports.js';
+import { DEFAULT_SETTINGS } from '../../core/settings/settings.js';
 import type {
   ActiveSessionRow,
   DayRecord,
@@ -21,7 +22,15 @@ const SETTING_KEYS = {
   dailyGoalMinutes: 'daily_goal_minutes',
   dayStartMinute: 'day_start_minute',
   countPartialAbandoned: 'count_partial_abandoned',
+  soundVolume: 'sound_volume',
+  soundMuted: 'sound_muted',
+  soundEnds: 'sound_ends',
+  soundAlmostUp: 'sound_almost_up',
+  soundTicking: 'sound_ticking',
+  soundButtons: 'sound_buttons',
+  overlayEnabled: 'overlay_enabled',
 } as const satisfies Record<keyof Settings, string>;
+const SETTING_NAMES = Object.keys(SETTING_KEYS) as (keyof Settings)[];
 
 interface ActiveRow {
   id: string;
@@ -111,26 +120,18 @@ export class SqliteRepository implements Repository {
 
   loadSettings(): Settings {
     const values = new Map(this.sql.settings.all().map(({ key, value }) => [key, value]));
-    const read = (name: keyof Settings): number => {
+    const entries = SETTING_NAMES.map((name) => {
       const value = values.get(SETTING_KEYS[name]);
       if (value === undefined) throw new Error(`Setting ${SETTING_KEYS[name]} is missing from the database.`);
-      return value;
-    };
-    return {
-      defaultSessionMinutes: read('defaultSessionMinutes'),
-      breaksEnabled: read('breaksEnabled') === 1,
-      breakCount: read('breakCount'),
-      breakMinutes: read('breakMinutes'),
-      dailyGoalMinutes: read('dailyGoalMinutes'),
-      dayStartMinute: read('dayStartMinute'),
-      countPartialAbandoned: read('countPartialAbandoned') === 1,
-    };
+      return [name, typeof DEFAULT_SETTINGS[name] === 'boolean' ? value === 1 : value];
+    });
+    return Object.fromEntries(entries) as Settings;
   }
 
   saveSettings(settings: Settings, today: LogicalDate): void {
     this.db.transaction(() => {
       const goalChanged = settings.dailyGoalMinutes !== this.loadSettings().dailyGoalMinutes;
-      for (const name of Object.keys(SETTING_KEYS) as (keyof Settings)[]) {
+      for (const name of SETTING_NAMES) {
         this.sql.updateSetting.run(Number(settings[name]), SETTING_KEYS[name]);
       }
       if (goalChanged) {

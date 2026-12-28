@@ -49,5 +49,12 @@ export const settings = (over: Partial<Settings> = {}): Settings => ({
   dailyGoalMinutes: 60,
   dayStartMinute: 0,
   countPartialAbandoned: false,
+  soundVolume: 50,
+  soundMuted: false,
+  soundEnds: true,
+  soundAlmostUp: true,
+  soundTicking: false,
+  soundButtons: false,
+  overlayEnabled: true,
   ...over,
 });

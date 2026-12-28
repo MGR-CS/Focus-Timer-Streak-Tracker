@@ -12,16 +12,24 @@ test('the defaults are valid and match the agreed values', () => {
     dailyGoalMinutes: 60,
     dayStartMinute: 0,
     countPartialAbandoned: false,
+    soundVolume: 50,
+    soundMuted: false,
+    soundEnds: true,
+    soundAlmostUp: true,
+    soundTicking: false,
+    soundButtons: false,
+    overlayEnabled: true,
   });
 });
 
-// Same limits as the CHECK in 001_initial.sql.
+// Same limits as the CHECK in 002_sound_and_overlay.sql.
 test.each<[keyof Settings, number, number]>([
   ['defaultSessionMinutes', 1, 600],
   ['breakCount', 1, 20],
   ['breakMinutes', 1, 120],
   ['dailyGoalMinutes', 1, 1440],
   ['dayStartMinute', 0, 1439],
+  ['soundVolume', 0, 100],
 ])('%s accepts %i to %i whole numbers only', (key, min, max) => {
   const problems = (value: number): (keyof Settings)[] => invalidSettings({ ...DEFAULT_SETTINGS, [key]: value });
   expect(problems(min)).toEqual([]);

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { momentBetween } from '../../core/moments.js';
 import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
 import { LogView } from './LogView.js';
 import { SettingsView } from './SettingsView.js';
-import { playSound } from './playSound.js';
-import { soundFor } from './sounds.js';
+import { Speaker } from './icons.js';
+import { playIfOn } from './playSound.js';
 import { describeTimer, formatClock } from './text.js';
 import { TimerView } from './TimerView.js';
 
@@ -15,13 +16,16 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [view, setView] = useState<View>('Timer');
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** For event handlers, which outlive the render that made them. */
+  const latestSettings = useRef<Settings | null>(null);
+  latestSettings.current = settings;
 
   useEffect(() => {
     let latest: AppSnapshot | null = null;
     const show = (next: AppSnapshot): void => {
       // Played here, not in an effect, so it is on time even while minimised.
-      const sound = soundFor(latest, next);
-      if (sound !== null) playSound(sound);
+      const moment = momentBetween(latest, next);
+      if (moment !== null && latestSettings.current !== null) playIfOn(moment, latestSettings.current);
       latest = next;
       setSnapshot(next);
     };
@@ -41,12 +45,36 @@ export function App() {
     document.title = clockMs === null ? `${label} - Focus Timer` : `${formatClock(clockMs)} ${label}`;
   }, [snapshot]);
 
+  useEffect(() => {
+    const buttonAt = (target: EventTarget | null): Element | null =>
+      target instanceof Element ? target.closest('button:not(:disabled)') : null;
+    const over = (event: PointerEvent): void => {
+      const button = buttonAt(event.target);
+      const isNew = button !== null && button !== buttonAt(event.relatedTarget);
+      if (isNew && latestSettings.current !== null) playIfOn('hover', latestSettings.current);
+    };
+    const press = (event: MouseEvent): void => {
+      if (buttonAt(event.target) !== null && latestSettings.current !== null) playIfOn('press', latestSettings.current);
+    };
+    document.addEventListener('pointerover', over);
+    document.addEventListener('click', press);
+    return () => {
+      document.removeEventListener('pointerover', over);
+      document.removeEventListener('click', press);
+    };
+  }, []);
+
   if (snapshot === null || settings === null) return null;
 
   const run = async (command: Promise<CommandResult>): Promise<boolean> => {
     const result = await command;
     setRefusal(result.ok ? null : result.message);
     return result.ok;
+  };
+
+  const toggleMute = async (): Promise<void> => {
+    const next = { ...settings, soundMuted: !settings.soundMuted };
+    if (await run(window.focusTimer.saveSettings(next))) setSettings(next);
   };
 
   return (
@@ -57,6 +85,16 @@ export function App() {
             {name}
           </button>
         ))}
+        <button
+          type="button"
+          className="mute"
+          aria-label="Mute sounds"
+          aria-pressed={settings.soundMuted}
+          title={settings.soundMuted ? 'Sounds are off' : 'Sounds are on'}
+          onClick={() => void toggleMute()}
+        >
+          <Speaker muted={settings.soundMuted} />
+        </button>
       </nav>
 
       {snapshot.saveError !== null && (

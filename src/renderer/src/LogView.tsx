@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppSnapshot, DayRecord, LogicalDate } from '../../core/types.js';
 import type { SessionLogEntry } from '../../shared/ipc.js';
-import { dayResult, monthOf, monthWeeks, shiftMonth } from './calendar.js';
+import { dayLevel, dayResult, type Month, monthOf, monthWeeks, shiftMonth } from './calendar.js';
+import { ArrowLeft, ArrowRight, Check, Chevron } from './icons.js';
+import { MonthPicker } from './MonthPicker.js';
 import { formatDay, formatDuration, formatMonth, formatTime, plural } from './text.js';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -13,6 +15,9 @@ export function LogView({ snapshot }: { readonly snapshot: AppSnapshot }) {
   const [selected, setSelected] = useState(today.logicalDate);
   const [month, setMonth] = useState(monthOf(today.logicalDate));
   const [sessions, setSessions] = useState<readonly SessionLogEntry[]>([]);
+  /** The month whose year the picker shows, or null while it is closed. */
+  const [picking, setPicking] = useState<Month | null>(null);
+  const titleButton = useRef<HTMLButtonElement>(null);
 
   // Read again whenever a session starts or ends, the goal changes or a new day begins.
   const status = snapshot.timer.status;
@@ -32,57 +37,121 @@ export function LogView({ snapshot }: { readonly snapshot: AppSnapshot }) {
 
   const result = dayResult(days.get(selected), selected, today.logicalDate);
 
+  const thisMonth = monthOf(today.logicalDate);
+  const closePicker = (): void => {
+    setPicking(null);
+    titleButton.current?.focus();
+  };
+  // The arrows move by a month, or by a year while the picker is open.
+  const unit = picking === null ? 'month' : 'year';
+  const atEnd = picking === null ? month >= thisMonth : picking.slice(0, 4) >= thisMonth.slice(0, 4);
+  const move = (by: 1 | -1): void => {
+    if (picking === null) setMonth(shiftMonth(month, by));
+    else setPicking(shiftMonth(picking, by * 12));
+  };
+
   return (
-    <section className="log" aria-label="Daily log">
+    <section
+      className="log"
+      aria-label="Daily log"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && picking !== null) closePicker();
+      }}
+    >
       <header>
-        <h2>{formatMonth(month)}</h2>
-        <button type="button" onClick={() => setMonth(shiftMonth(month, -1))}>
-          Earlier
+        <button
+          type="button"
+          aria-label={`Previous ${unit}`}
+          title={`Previous ${unit}`}
+          onClick={() => move(-1)}
+        >
+          <ArrowLeft />
         </button>
-        <button type="button" disabled={month >= monthOf(today.logicalDate)} onClick={() => setMonth(shiftMonth(month, 1))}>
-          Later
+        <h2 aria-live="polite">
+          <button
+            ref={titleButton}
+            type="button"
+            aria-expanded={picking !== null}
+            title={picking === null ? 'Choose a month' : 'Back to the calendar'}
+            onClick={() => setPicking(picking === null ? month : null)}
+          >
+            {picking === null ? formatMonth(month) : picking.slice(0, 4)}
+            <Chevron up={picking !== null} />
+          </button>
+        </h2>
+        <button
+          type="button"
+          aria-label={`Next ${unit}`}
+          title={`Next ${unit}`}
+          disabled={atEnd}
+          onClick={() => move(1)}
+        >
+          <ArrowRight />
         </button>
       </header>
 
-      <table className="calendar">
-        <thead>
-          <tr>
-            {WEEKDAYS.map((name) => (
-              <th key={name} scope="col">
-                {name}
-              </th>
+      {picking !== null ? (
+        <MonthPicker
+          shown={picking}
+          current={month}
+          latest={thisMonth}
+          days={days}
+          onPick={(picked) => {
+            setMonth(picked);
+            closePicker();
+          }}
+        />
+      ) : (
+        <>
+          <table className="calendar">
+            <thead>
+              <tr>
+                {WEEKDAYS.map((name) => (
+                  <th key={name} scope="col">
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {monthWeeks(month).map((week, row) => (
+                <tr key={row}>
+                  {week.map((date, column) => {
+                    if (date === null) return <td key={column} />;
+                    const day = days.get(date);
+                    const { kind, text } = dayResult(day, date, today.logicalDate);
+                    const level = dayLevel(day);
+                    return (
+                      <td key={column}>
+                        <button
+                          type="button"
+                          className={`shade-${level}`}
+                          disabled={kind === 'future'}
+                          aria-pressed={date === selected}
+                          aria-current={date === today.logicalDate ? 'date' : undefined}
+                          aria-label={`${formatDay(date)}. ${text}`}
+                          title={kind === 'future' ? undefined : text}
+                          onClick={() => setSelected(date)}
+                        >
+                          <span>{Number(date.slice(8))}</span>
+                          {level === 4 && <Check />}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="legend quiet">
+            No sessions
+            {([0, 1, 2, 3, 4] as const).map((level) => (
+              <i key={level} className={`shade-${level}`} />
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {monthWeeks(month).map((week, row) => (
-            <tr key={row}>
-              {week.map((date, column) => {
-                if (date === null) return <td key={column} />;
-                const day = days.get(date);
-                const { kind, text } = dayResult(day, date, today.logicalDate);
-                return (
-                  <td key={column}>
-                    <button
-                      type="button"
-                      className={kind}
-                      disabled={kind === 'future'}
-                      aria-pressed={date === selected}
-                      aria-current={date === today.logicalDate ? 'date' : undefined}
-                      aria-label={`${formatDay(date)}. ${text}`}
-                      onClick={() => setSelected(date)}
-                    >
-                      <span>{Number(date.slice(8))}</span>
-                      <small>{day === undefined ? '' : `${Math.floor(day.creditedMs / 60_000)}/${day.goalMinutes}`}</small>
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="quiet">Minutes counted / daily goal. Filled days met the goal.</p>
+            Goal met
+          </p>
+        </>
+      )}
 
       <h3>{formatDay(selected)}</h3>
       <p>{result.text}</p>

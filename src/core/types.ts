@@ -178,6 +178,17 @@ export interface Settings {
   /** Minutes after local midnight when a new day starts, 0-1439. */
   readonly dayStartMinute: number;
   readonly countPartialAbandoned: boolean;
+
+  /** 0 to 100. Kept while muted. */
+  readonly soundVolume: number;
+  readonly soundMuted: boolean;
+  /** Which sounds play: endings, one minute left, each second of focus, buttons. */
+  readonly soundEnds: boolean;
+  readonly soundAlmostUp: boolean;
+  readonly soundTicking: boolean;
+  readonly soundButtons: boolean;
+  /** The time's-up window on top of other apps. */
+  readonly overlayEnabled: boolean;
 }
 
 /* ---------- What the app shows ---------- */

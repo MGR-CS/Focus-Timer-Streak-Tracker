@@ -23,6 +23,7 @@ const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digi
 
 export const formatDay = (date: LogicalDate): string => DAY.format(new Date(date));
 export const formatMonth = (month: string): string => MONTH.format(new Date(`${month}-01`));
+export const formatShortMonth = (month: string): string => formatMonth(month).slice(0, 3);
 export const formatTime = (utc: string): string => TIME.format(new Date(utc));
 
 export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -80,12 +81,20 @@ export function describeTimer({ timer, today, breakRemainingMs, cycle }: AppSnap
   }
 }
 
+/** Wording of the time's-up window, for a finished session. */
+export function describeOverlay({ breakRemainingMs, cycle }: AppSnapshot): { title: string; detail: string } {
+  if (breakRemainingMs !== null) return { title: 'Session done', detail: `Break: ${formatClock(breakRemainingMs)} left` };
+  if (cycle.position < cycle.total) return { title: 'Break over', detail: 'Ready for the next session?' };
+  return { title: 'Session done', detail: cycle.total > 1 ? 'That was the last one of this cycle.' : 'Well done.' };
+}
+
 const SETTING_NAMES = {
   defaultSessionMinutes: 'Session length',
   breakCount: 'Number of breaks',
   breakMinutes: 'Break length',
   dailyGoalMinutes: 'Daily goal',
   dayStartMinute: 'Day start',
+  soundVolume: 'Volume',
 } as const;
 
 export function settingProblems(settings: Settings): string[] {

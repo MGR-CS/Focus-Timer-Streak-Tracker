@@ -13,8 +13,12 @@ export function tempDatabasePath(): string {
 }
 
 /** Opens a database that is closed, before its folder is removed, when the test ends. */
-export function openForTest(path: string, migrations?: readonly Migration[]): Database.Database {
-  const db = migrations ? openDatabase(path, migrations) : openDatabase(path);
+export function openForTest(
+  path: string,
+  migrations?: readonly Migration[],
+  backupPrefix?: string,
+): Database.Database {
+  const db = openDatabase(path, migrations, backupPrefix);
   onTestFinished(() => {
     db.close();
   });

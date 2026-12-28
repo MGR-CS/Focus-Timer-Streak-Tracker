@@ -1,6 +1,6 @@
 import type { Settings } from '../types.js';
 
-/** Same values as the INSERT in 001_initial.sql. */
+/** Same values as the INSERTs in 001_initial.sql and 002_sound_and_overlay.sql. */
 export const DEFAULT_SETTINGS: Settings = {
   defaultSessionMinutes: 25,
   breaksEnabled: true,
@@ -9,15 +9,23 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyGoalMinutes: 60,
   dayStartMinute: 0,
   countPartialAbandoned: false,
+  soundVolume: 50,
+  soundMuted: false,
+  soundEnds: true,
+  soundAlmostUp: true,
+  soundTicking: false,
+  soundButtons: false,
+  overlayEnabled: true,
 };
 
-/** Same limits as the CHECK in 001_initial.sql. */
+/** Same limits as the CHECK in 002_sound_and_overlay.sql. */
 export const SETTING_LIMITS = {
   defaultSessionMinutes: { min: 1, max: 600 },
   breakCount: { min: 1, max: 20 },
   breakMinutes: { min: 1, max: 120 },
   dailyGoalMinutes: { min: 1, max: 1440 },
   dayStartMinute: { min: 0, max: 1439 },
+  soundVolume: { min: 0, max: 100 },
 } as const;
 
 type NumericSetting = keyof typeof SETTING_LIMITS;

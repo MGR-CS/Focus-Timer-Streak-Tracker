@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -141,10 +141,12 @@ test('finishing a session starts a break, meets the goal and fills the log', asy
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (when) { window.notes++; start.call(this, when); };`);
   await button(page, 'Resume').click();
+  const overlayOpens = app.waitForEvent('window');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.minimize());
   await expect.poll(() => state(page), { timeout: 10_000 }).toBe('Break');
   expect(await page.evaluate('window.notes')).toBe(2);
   expect(await clock(page)).toMatch(/^(5:00|4:5\d)$/);
+  await (await overlayOpens).close();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.restore());
   await page.getByText('Daily goal met').waitFor();
   await page.getByText('1 of 1 session').waitFor();
@@ -158,6 +160,131 @@ test('finishing a session starts a break, meets the goal and fills the log', asy
   await button(page, 'Skip break').click();
   await button(page, 'Start session').click();
   await page.getByText('Focusing').waitFor();
+});
+
+/** What the main process knows about the time's-up window. */
+const overlayWindow = (app: ElectronApplication) =>
+  app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((w) => w.getTitle().startsWith('Time is up'));
+    return window ? { visible: window.isVisible(), focused: window.isFocused(), onTop: window.isAlwaysOnTop() } : null;
+  });
+
+test("the time's-up window appears on top without taking the keyboard, and drives the timer", async () => {
+  const folder = dataFolder();
+  seedSession(folder, 2_000);
+  const { app, page } = await open(folder);
+  await button(page, 'Settings').click();
+  await page.getByLabel('Session length').focus();
+  await button(page, 'Timer').click();
+  const opens = app.waitForEvent('window');
+  await button(page, 'Resume').click();
+  const overlay = await opens;
+  await overlay.getByRole('heading', { name: 'Session done' }).waitFor();
+  await overlay.getByText(/^Break: [45]:\d\d left$/).waitFor();
+  await expect.poll(() => overlayWindow(app)).toEqual({ visible: true, focused: false, onTop: true });
+
+  // Skipping the break from here closes the window and moves the timer on.
+  const closes = overlay.waitForEvent('close');
+  await button(overlay, 'Skip break').click();
+  await closes;
+  expect(await state(page)).toBe('Finished');
+  expect(await overlayWindow(app)).toBeNull();
+});
+
+test("closing the time's-up window leaves the break running, and closing the app closes both", async () => {
+  const folder = dataFolder();
+  seedSession(folder, 2_000);
+  const { app, page } = await open(folder);
+  let opens = app.waitForEvent('window');
+  await button(page, 'Resume').click();
+  const closes = (await opens).waitForEvent('close');
+  await button(await opens, 'Close').click();
+  await closes;
+  await page.waitForTimeout(2_500);
+  expect(await state(page)).toBe('Break');
+  expect(await overlayWindow(app)).toBeNull();
+  await app.close();
+
+  // The next session, with the window left open while the app is closed.
+  const again = dataFolder();
+  seedSession(again, 2_000);
+  const second = await open(again);
+  opens = second.app.waitForEvent('window');
+  await button(second.page, 'Resume').click();
+  await opens;
+  const gone = new Promise((resolve) => second.app.process().once('exit', resolve));
+  await second.app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.isAlwaysOnTop())!
+      .close();
+  });
+  await gone;
+});
+
+test('with the overlay turned off nothing opens, and muting is remembered', async () => {
+  const folder = dataFolder();
+  seedSession(folder, 3_000);
+  const first = await open(folder);
+  await button(first.page, 'Settings').click();
+  await first.page.getByLabel('Show a window on top').uncheck();
+  // Muting while there are unsaved changes must survive saving them.
+  await button(first.page, 'Mute sounds').click();
+  await button(first.page, 'Save settings').click();
+  await first.page.getByText('Settings saved.').waitFor();
+  await first.page.evaluate(`window.notes = 0;
+    OscillatorNode.prototype.start = function () { window.notes++; };`);
+  await button(first.page, 'Timer').click();
+  await button(first.page, 'Resume').click();
+  await expect.poll(() => state(first.page), { timeout: 10_000 }).toBe('Break');
+  await first.page.waitForTimeout(1_500);
+  expect(await overlayWindow(first.app)).toBeNull();
+  expect(await first.page.evaluate('window.notes')).toBe(0);
+  await first.app.close();
+
+  const { page } = await open(folder);
+  expect(await button(page, 'Mute sounds').getAttribute('aria-pressed')).toBe('true');
+});
+
+test('upgrading the real app from 0.1.0 data keeps the paused session and the log', async () => {
+  const folder = dataFolder();
+  copyFileSync(join(root, 'tests/persistence/fixtures/v0.1.0.sqlite'), join(folder, 'focus-timer.db'));
+  const { page } = await open(folder);
+  expect([await state(page), await clock(page)]).toEqual(['Paused', '16:00']);
+  await button(page, 'Log').click();
+  await page.getByRole('heading', { name: /\d{4}$/ }).waitFor();
+  while ((await page.getByRole('heading', { name: /\d{4}$/ }).innerText()) !== 'December 2026') {
+    await button(page, 'Previous month').click();
+  }
+  await page.getByRole('button', { name: /^Tue, Dec 22\. Goal met: 50 min of 50 min/ }).click();
+  await expect.poll(() => page.getByRole('cell', { name: 'Finished' }).count()).toBe(2);
+  expect(existsSync(join(folder, 'focus-timer.db.backup-v1'))).toBe(true);
+});
+
+test('the month name opens a picker that jumps to any month or year', async () => {
+  const { page } = await open(dataFolder());
+  await button(page, 'Log').click();
+  const title = page.getByRole('heading', { level: 2 });
+  const now = await title.innerText();
+  const year = Number(now.slice(-4));
+
+  await title.getByRole('button').click();
+  expect(await title.innerText()).toBe(String(year));
+  await button(page, 'Previous year').click();
+  await button(page, 'Previous year').click();
+  await button(page, `March ${year - 2}`).click();
+  expect(await title.innerText()).toBe(`March ${year - 2}`);
+  await page.getByRole('button', { name: /Mar 31\. No sessions/ }).waitFor();
+
+  // Escape goes back without moving, and the future cannot be chosen.
+  await title.getByRole('button').click();
+  await page.keyboard.press('Escape');
+  expect(await title.innerText()).toBe(`March ${year - 2}`);
+  await title.getByRole('button').click();
+  await button(page, 'Next year').click();
+  await button(page, 'Next year').click();
+  expect(await button(page, 'Next year').isDisabled()).toBe(true);
+  await button(page, now).click();
+  expect(await title.innerText()).toBe(now);
 });
 
 test('settings are checked, saved and used, and survive a restart', async () => {

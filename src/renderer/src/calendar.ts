@@ -13,6 +13,11 @@ export function shiftMonth(month: Month, by: number): Month {
   return monthOf(date.toISOString());
 }
 
+/** The twelve months of the year that `month` is in. */
+export function monthsOfYear(month: Month): Month[] {
+  return Array.from({ length: 12 }, (_, i) => `${month.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`);
+}
+
 /** Weeks of seven, Sunday first; null pads the first and last week. */
 export function monthWeeks(month: Month): (LogicalDate | null)[][] {
   const first = new Date(`${month}-01`);
@@ -21,6 +26,15 @@ export function monthWeeks(month: Month): (LogicalDate | null)[][] {
   for (let day = 1; day <= length; day++) cells.push(`${month}-${String(day).padStart(2, '0')}`);
   while (cells.length % 7 !== 0) cells.push(null);
   return Array.from({ length: cells.length / 7 }, (_, week) => cells.slice(week * 7, week * 7 + 7));
+}
+
+/** How far the day got toward its goal: 0 nothing, 1 to 3 by thirds, 4 only when it was met. */
+export type DayLevel = 0 | 1 | 2 | 3 | 4;
+
+export function dayLevel(day: DayRecord | undefined): DayLevel {
+  if (day === undefined || day.creditedMs === 0) return 0;
+  if (isQualified(day)) return 4;
+  return (1 + Math.floor((3 * day.creditedMs) / (day.goalMinutes * 60_000))) as DayLevel;
 }
 
 export interface DayResult {
