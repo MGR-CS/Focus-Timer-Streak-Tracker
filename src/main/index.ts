@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, type BrowserWindow, dialog, ipcMain, powerMonitor, session } from 'electron';
 import { overlayAfter } from '../core/moments.js';
+import { resolveTheme } from '../core/theme/theme.js';
 import { TimerController } from '../core/timer/controller.js';
 import { type AppSnapshot, TICK_INTERVAL_MS } from '../core/types.js';
 import { channel, SNAPSHOT_CHANNEL } from '../shared/ipc.js';
@@ -23,6 +24,7 @@ function launch(): void {
   let overlay: BrowserWindow | null = null;
   let latest: AppSnapshot | null = null;
   let host: AppHost;
+  let background: () => string;
   let closeDatabase: () => void;
 
   const path = join(app.getPath('userData'), 'focus-timer.db');
@@ -31,6 +33,7 @@ function launch(): void {
     closeDatabase = () => db.close();
     const repository = new SqliteRepository(db);
     const controller = new TimerController({ clock: new SystemClock(), repository, newId: randomUUID });
+    background = () => resolveTheme(controller.getSettings()).page;
     host = new AppHost(controller, repository, (snapshot) => {
       for (const target of [window, overlay]) target?.webContents.send(SNAPSHOT_CHANNEL, snapshot);
 
@@ -38,7 +41,7 @@ function launch(): void {
       latest = snapshot;
       if (!wanted) overlay?.destroy();
       else if (overlay === null) {
-        overlay = createOverlay();
+        overlay = createOverlay(background());
         // Also how the window's own close button works: it simply closes itself.
         overlay.on('closed', () => (overlay = null));
       } else overlay.moveTop();
@@ -62,7 +65,7 @@ function launch(): void {
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setSpellCheckerLanguages([]);
 
-  window = createMainWindow();
+  window = createMainWindow(background());
   // The time's-up window must not keep the app alive by itself.
   window.on('closed', () => {
     window = null;

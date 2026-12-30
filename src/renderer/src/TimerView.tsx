@@ -3,6 +3,7 @@ import { isWithinLimits } from '../../core/settings/settings.js';
 import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
 import { DayProgress } from './DayProgress.js';
 import { ProgressBar } from './ProgressBar.js';
+import { Room } from './Room.js';
 import { describeTimer, formatClock, formatDuration } from './text.js';
 
 interface Props {
@@ -139,6 +140,7 @@ export function TimerView({ snapshot, settings, run }: Props) {
       </section>
 
       <DayProgress snapshot={snapshot} settings={settings} />
+      <Room settings={settings} />
     </>
   );
 }

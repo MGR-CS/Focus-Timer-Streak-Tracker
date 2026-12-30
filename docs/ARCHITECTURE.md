@@ -95,10 +95,13 @@ src/
     streak/logicalDate.ts
     streak/computeStreak.ts
     settings/settings.ts        defaults and limits
+    theme/palettes.ts           the colours of each palette
+    theme/theme.ts              custom colours, and what follows from them
+    theme/colour.ts             mixing and contrast
     moments.ts                  what just happened: an ending, the last minute, a tick
   main/                         Electron main process
     persistence/
-      migrations/               001 initial, 002 sound and overlay settings
+      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes
       database.ts               open, PRAGMAs, migrate
       sqliteRepository.ts       implements Repository
     systemClock.ts              implements Clock
@@ -107,7 +110,9 @@ src/
     windows.ts                  the main window and the time's-up window
   preload/index.ts              exposes FocusTimerApi to the window
   renderer/src/                 React
-    App, TimerView, DayProgress, LogView, SettingsView
+    App, TimerView, DayProgress, LogView, SettingsView, AppearanceSettings
+    applyTheme.ts, styles.css   colours and font onto the page; the pixel look
+    Room.tsx, roomBlocks.ts     the picture on the timer page
     text.ts, calendar.ts, goal.ts  wording, calendar and goal rules, without React
     playSound.ts                the sounds, made on the spot
     TimeUp.tsx, overlay.tsx     the time's-up window
@@ -190,7 +195,7 @@ refused and never overwritten. The SQL is built into the bundle through Vite's
 
 **Upgrading.** Before an upgrade the old database is copied to
 `focus-timer.db.backup-v<old version>`. If the copy fails, nothing is changed. The test
-fixture `v0.1.0.sqlite` was made by the released 0.1.0 code; add one for every release
+fixtures `v0.1.0.sqlite` and `v0.2.0.sqlite` were made by the code of those releases; add one for every release
 that changes the schema.
 
 **When a save fails** (disk full, file locked):
@@ -260,7 +265,21 @@ memory on Windows will differ.
 - **The month name** opens a picker: a year of months, with the arrows moving by a year.
 - **Calendar shades** go by thirds of the goal. The last shade and the tick mark appear only
   when the goal was met.
-- **Colours** are checked for readable contrast by `contrast.test.ts`.
+- **The look** is a grid of 4 px squares. Jersey 15 and Press Start 2P are the pixel fonts;
+  B612 is the plain one. All three ship with the app.
+- **Palettes.** There are six, and Midnight is the default; the app does not follow the
+  light or dark setting of Windows. The database stores a palette's place in `PALETTE_IDS`,
+  so only add to the end, with a migration that raises the limits.
+- **Custom palettes.** The user can keep up to three, in the table `custom_palettes`. Each
+  has a name and a ready-made palette it is based on, with up to five colours changed:
+  background, panel, text, focus bar and break time bar. An unused one starts as a copy of
+  the look it is chosen from. `theme.ts` works out the rest (frames, quieter text, calendar
+  shades). `theme.test.ts` checks contrast in every ready-made palette and in thousands of
+  random choices.
+- **Trying a look** shows it on the whole window at once; leaving Settings without saving
+  puts the old one back.
+- **The room** is drawn in code from the palette. Its window shows morning from 5 AM, day
+  from 8 AM, evening from 5 PM and night from 7 PM, by the computer's clock.
 - **Isolation.** The page is sandboxed, has no Node access, and can load only its own
   files. Spell checking is off because Chromium would download dictionaries.
 - **Data** is in `focus-timer.db` in the app's data folder, on Windows

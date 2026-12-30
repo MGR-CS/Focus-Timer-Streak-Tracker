@@ -1,4 +1,4 @@
-import type { DayRecord, Instant, SessionProgress, Settings, TimerState } from '../../../src/core/types.js';
+import type { CustomPalette, DayRecord, Instant, SessionProgress, Settings, TimerState } from '../../../src/core/types.js';
 
 export const minutes = (n: number): number => n * 60_000;
 
@@ -41,6 +41,18 @@ export const day = (logicalDate: string, creditedMinutes: number, goalMinutes = 
   sessionCount: creditedMinutes > 0 ? 1 : 0,
 });
 
+/** One of the user's own palettes, for now the same as Midnight. */
+export const customPalette = (over: Partial<CustomPalette> = {}): CustomPalette => ({
+  name: 'Custom 1',
+  base: 'midnight',
+  page: -1,
+  panel: -1,
+  text: -1,
+  focus: -1,
+  rest: -1,
+  ...over,
+});
+
 export const settings = (over: Partial<Settings> = {}): Settings => ({
   defaultSessionMinutes: 25,
   breaksEnabled: true,
@@ -56,5 +68,8 @@ export const settings = (over: Partial<Settings> = {}): Settings => ({
   soundTicking: false,
   soundButtons: false,
   overlayEnabled: true,
+  palette: 'midnight',
+  plainFont: false,
+  customPalettes: { custom1: null, custom2: null, custom3: null },
   ...over,
 });

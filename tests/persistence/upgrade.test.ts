@@ -1,17 +1,40 @@
 import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { DEFAULT_SETTINGS } from '../../src/core/settings/settings.js';
 import { MIGRATIONS } from '../../src/main/persistence/database.js';
 import { SqliteRepository } from '../../src/main/persistence/sqliteRepository.js';
 import { openForTest, tempDatabasePath } from './support/tempDatabase.js';
 
-/** Made by the released 0.1.0 code: three days, changed settings, one session left paused. */
-const RELEASED = fileURLToPath(new URL('./fixtures/v0.1.0.sqlite', import.meta.url));
+/** Databases made by the released code, each with changed settings and one session left paused. */
+const RELEASES = [
+  { release: '0.1.0', version: 1, changed: { breakCount: 2, breakMinutes: 7, dailyGoalMinutes: 50, dayStartMinute: 270 } },
+  {
+    release: '0.2.0',
+    version: 2,
+    changed: { dailyGoalMinutes: 50, soundVolume: 80, soundMuted: true, soundTicking: true, overlayEnabled: false },
+  },
+  {
+    // Colours could be changed, but not yet kept as palettes: they become the first one.
+    release: '0.3.0-before-custom-palettes',
+    version: 3,
+    changed: {
+      dailyGoalMinutes: 50,
+      plainFont: true,
+      palette: 'custom1',
+      customPalettes: {
+        custom1: { name: 'Custom 1', base: 'retro', page: 0, panel: -1, text: -1, focus: 0xe08030, rest: -1 },
+        custom2: null,
+        custom3: null,
+      },
+    },
+  },
+];
 
-function copyOfReleased(): string {
+function copyOf(release: string): string {
   const path = tempDatabasePath();
-  copyFileSync(RELEASED, path);
+  copyFileSync(fileURLToPath(new URL(`./fixtures/v${release}.sqlite`, import.meta.url)), path);
   return path;
 }
 
@@ -29,52 +52,45 @@ const everything = (db: Database.Database): unknown => ({
   goals: db.prepare('SELECT * FROM daily_goals ORDER BY logical_date').all(),
 });
 
-test('upgrading from 0.1.0 keeps every session, goal and setting', () => {
-  const path = copyOfReleased();
-  const before = everything(look(copyOfReleased()));
-  const db = openForTest(path);
-  expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
-  expect(everything(db)).toEqual(before);
-  expect(new SqliteRepository(db).loadSettings()).toEqual({
-    // as the user had set them
-    defaultSessionMinutes: 25,
-    breaksEnabled: true,
-    breakCount: 2,
-    breakMinutes: 7,
-    dailyGoalMinutes: 50,
-    dayStartMinute: 270,
-    countPartialAbandoned: false,
-    // new in 0.2.0
-    soundVolume: 50,
-    soundMuted: false,
-    soundEnds: true,
-    soundAlmostUp: true,
-    soundTicking: false,
-    soundButtons: false,
-    overlayEnabled: true,
+describe.each(RELEASES)('upgrading from $release', ({ release, version, changed }) => {
+  test('keeps every session, goal and setting; new settings get their defaults', () => {
+    const before = everything(look(copyOf(release)));
+    const db = openForTest(copyOf(release));
+    expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+    expect(everything(db)).toEqual(before);
+    expect(new SqliteRepository(db).loadSettings()).toEqual({ ...DEFAULT_SETTINGS, ...changed });
+  });
+
+  test('copies the old data to a backup before anything changes', () => {
+    const path = copyOf(release);
+    openForTest(path);
+    const backup = look(`${path}.backup-v${version}`);
+    expect(backup.pragma('user_version', { simple: true })).toBe(version);
+    expect(backup.pragma('integrity_check', { simple: true })).toBe('ok');
+    expect(everything(backup)).toEqual(everything(look(copyOf(release))));
+  });
+
+  test('replaces a backup left by an earlier attempt', () => {
+    const path = copyOf(release);
+    writeFileSync(`${path}.backup-v${version}`, 'stale');
+    openForTest(path);
+    expect(everything(look(`${path}.backup-v${version}`))).toEqual(everything(look(copyOf(release))));
+  });
+
+  test('does not touch the data if the backup cannot be made', () => {
+    const path = copyOf(release);
+    expect(() => openForTest(path, undefined, `${path}-no-such-folder/backup`)).toThrow();
+    expect(look(path).pragma('user_version', { simple: true })).toBe(version);
   });
 });
 
-test('the old data is copied to a backup before anything changes', () => {
-  const path = copyOfReleased();
-  openForTest(path);
-  const backup = look(`${path}.backup-v1`);
-  expect(backup.pragma('user_version', { simple: true })).toBe(1);
-  expect(backup.pragma('integrity_check', { simple: true })).toBe('ok');
-  expect(everything(backup)).toEqual(everything(look(copyOfReleased())));
-});
-
-test('a backup left by an earlier attempt is replaced', () => {
-  const path = copyOfReleased();
-  writeFileSync(`${path}.backup-v1`, 'stale');
-  openForTest(path);
-  expect(everything(look(`${path}.backup-v1`))).toEqual(everything(look(copyOfReleased())));
-});
-
-test('if the backup cannot be made, the data is not touched', () => {
-  const path = copyOfReleased();
-  expect(() => openForTest(path, undefined, `${path}-no-such-folder/backup`)).toThrow();
-  expect(look(path).pragma('user_version', { simple: true })).toBe(1);
+test('a palette whose colours were not changed stays chosen as it was', () => {
+  const path = copyOf('0.3.0-before-custom-palettes');
+  const before = new Database(path);
+  before.exec(`UPDATE settings SET value = -1 WHERE key LIKE 'custom%'`);
+  before.close();
+  const { palette, customPalettes } = new SqliteRepository(openForTest(path)).loadSettings();
+  expect([palette, customPalettes]).toEqual(['retro', DEFAULT_SETTINGS.customPalettes]);
 });
 
 test('new and already upgraded databases make no backup', () => {

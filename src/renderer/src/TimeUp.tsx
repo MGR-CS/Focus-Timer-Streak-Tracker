@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'react';
 import type { AppSnapshot, CommandResult } from '../../core/types.js';
+import { applyTheme } from './applyTheme.js';
 import { describeOverlay } from './text.js';
 
 /** The time's-up window. The main process opens it, and closes it when the timer moves on. */
 export function TimeUp() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
+  const [themed, setThemed] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = window.focusTimer.onSnapshot(setSnapshot);
     void window.focusTimer.getSnapshot().then((first) => setSnapshot((current) => current ?? first));
+    void window.focusTimer.getSettings().then((settings) => {
+      applyTheme(settings);
+      setThemed(true);
+    });
     return unsubscribe;
   }, []);
 
-  if (snapshot?.timer.status !== 'COMPLETED') return null;
+  if (!themed || snapshot?.timer.status !== 'COMPLETED') return null;
   const { timer, breakRemainingMs } = snapshot;
   const { title, detail } = describeOverlay(snapshot);
 

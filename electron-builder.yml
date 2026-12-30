@@ -13,6 +13,10 @@ files:
 extraResources:
   - from: node_modules/@fontsource/b612/LICENSE
     to: B612-font-LICENSE.txt
+  - from: node_modules/@fontsource/jersey-15/LICENSE
+    to: Jersey-15-font-LICENSE.txt
+  - from: node_modules/@fontsource/press-start-2p/LICENSE
+    to: Press-Start-2P-font-LICENSE.txt
 
 # better-sqlite3 needs no compiling, which would require Visual Studio.
 npmRebuild: false

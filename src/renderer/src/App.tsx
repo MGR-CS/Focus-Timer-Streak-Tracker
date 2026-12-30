@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { momentBetween } from '../../core/moments.js';
 import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
+import { applyTheme } from './applyTheme.js';
 import { LogView } from './LogView.js';
 import { SettingsView } from './SettingsView.js';
 import { Speaker } from './icons.js';
@@ -15,6 +16,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [view, setView] = useState<View>('Timer');
+  /** Unsaved colours and font, while the settings page is trying them out. */
+  const [preview, setPreview] = useState<Settings | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   /** For event handlers, which outlive the render that made them. */
   const latestSettings = useRef<Settings | null>(null);
@@ -37,6 +40,11 @@ export function App() {
     void window.focusTimer.getSettings().then(setSettings);
     return unsubscribe;
   }, []);
+
+  const shown = preview ?? settings;
+  useLayoutEffect(() => {
+    if (shown !== null) applyTheme(shown);
+  }, [shown]);
 
   useEffect(() => {
     if (snapshot === null) return;
@@ -111,7 +119,9 @@ export function App() {
       <main>
         {view === 'Timer' && <TimerView snapshot={snapshot} settings={settings} run={run} />}
         {view === 'Log' && <LogView snapshot={snapshot} />}
-        {view === 'Settings' && <SettingsView settings={settings} run={run} onSaved={setSettings} />}
+        {view === 'Settings' && (
+          <SettingsView settings={settings} run={run} onSaved={setSettings} onPreview={setPreview} />
+        )}
       </main>
     </>
   );

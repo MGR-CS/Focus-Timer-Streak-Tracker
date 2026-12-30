@@ -1,6 +1,7 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { SETTING_LIMITS } from '../../core/settings/settings.js';
 import type { CommandResult, Settings } from '../../core/types.js';
+import { AppearanceSettings, withNames } from './AppearanceSettings.js';
 import { playSound } from './playSound.js';
 import { settingProblems } from './text.js';
 
@@ -8,6 +9,8 @@ interface Props {
   readonly settings: Settings;
   readonly run: (command: Promise<CommandResult>) => Promise<boolean>;
   readonly onSaved: (settings: Settings) => void;
+  /** Shows unsaved colours and font on the whole app; null goes back to the saved ones. */
+  readonly onPreview: (settings: Settings | null) => void;
 }
 
 type MinuteOrCount = 'defaultSessionMinutes' | 'breakCount' | 'breakMinutes' | 'dailyGoalMinutes';
@@ -18,10 +21,13 @@ const toTime = (minute: number): string =>
   Number.isNaN(minute) ? '' : `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const fromTime = (time: string): number => (time === '' ? Number.NaN : Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)));
 
-export function SettingsView({ settings, run, onSaved }: Props) {
+export function SettingsView({ settings, run, onSaved, onPreview }: Props) {
   const [draft, setDraft] = useState(settings);
   const [problems, setProblems] = useState<readonly string[]>([]);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => onPreview(draft), [draft, onPreview]);
+  useEffect(() => () => onPreview(null), [onPreview]);
 
   const change = (part: Partial<Settings>): void => {
     setDraft({ ...draft, ...part });
@@ -29,12 +35,13 @@ export function SettingsView({ settings, run, onSaved }: Props) {
   };
 
   const save = async (): Promise<void> => {
-    const found = settingProblems(draft);
-    setProblems(found);
     // The mute button beside the tabs saves by itself, so never undo it from here.
-    const next = { ...draft, soundMuted: settings.soundMuted };
+    const next = { ...draft, soundMuted: settings.soundMuted, customPalettes: withNames(draft.customPalettes) };
+    const found = settingProblems(next);
+    setProblems(found);
     if (found.length === 0 && (await run(window.focusTimer.saveSettings(next)))) {
       onSaved(next);
+      setDraft((current) => (current === draft ? next : current));
       setSaved(true);
     }
   };
@@ -138,6 +145,8 @@ export function SettingsView({ settings, run, onSaved }: Props) {
         {checkbox('soundTicking', 'Ticking while I focus')}
         {checkbox('soundButtons', 'Pointing at and pressing buttons')}
       </fieldset>
+
+      <AppearanceSettings draft={draft} change={change} />
 
       {problems.length > 0 && (
         <ul className="alert" role="alert">

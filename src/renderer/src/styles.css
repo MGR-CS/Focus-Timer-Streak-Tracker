@@ -1,173 +1,202 @@
 /*
- * B612 was drawn for aircraft cockpit displays: plain, and legible at a glance.
- * tests/renderer/contrast.test.ts checks that these colours stay readable together.
+ * Pixel art: everything is drawn on a grid of 4px squares, with square corners.
+ * The colours are set by applyTheme.ts from src/core/theme.
+ * Jersey 15 is the text and Press Start 2P the clock; B612 is the plain font.
  */
 :root {
-  color-scheme: light dark;
-  --page: #f4f6f8;
-  --panel: #dde4ec;
-  --field: #ffffff;
-  --ink: #101b2b;
-  --quiet: #46546a;
-  --edge: #5a6a80;
-  --alert: #a32638;
-
-  /* Bars: a light groove with a dark fill, and lines between sessions that show on both. */
-  --track: #ffffff;
-  --focus: #2b66b8;
-  --rest: #1f7a66;
-  --rest-panel: #cfe3dc;
-  --mark: #101b2b;
-
-  /* Calendar shades, from nothing to goal met. */
-  --day-0-ink: #101b2b;
-  --day-1: #c3daf6;
-  --day-1-ink: #101b2b;
-  --day-2: #7fb0ea;
-  --day-2-ink: #101b2b;
-  --day-3: #2b66b8;
-  --day-3-ink: #ffffff;
-  --day-4: #0d2f5e;
-  --day-4-ink: #ffffff;
-
-  font: 400 15px/1.5 'B612', sans-serif;
+  --px: 4px;
+  --lit: #ffffff33;
+  --shade: #00000044;
+  --clock: 400 clamp(40px, 15.5vw, 80px)/1.3 'Press Start 2P', monospace;
+  --strong: 400;
+  font: 400 21px/1.25 'Jersey 15', sans-serif;
   color: var(--ink);
   background: var(--page);
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #161f2c;
-    --panel: #26344a;
-    --field: #0e1521;
-    --ink: #f3f6fa;
-    --quiet: #b4c0d0;
-    --edge: #8b9bb2;
-    --alert: #ff9fab;
-
-    --track: #0e1521;
-    --focus: #3f7fdc;
-    --rest: #3fae93;
-    --rest-panel: #1d4540;
-    --mark: #f3f6fa;
-
-    --day-0-ink: #f3f6fa;
-    --day-1: #24426b;
-    --day-1-ink: #f3f6fa;
-    --day-2: #2f66b3;
-    --day-2-ink: #ffffff;
-    --day-3: #5f9bf0;
-    --day-3-ink: #0e1521;
-    --day-4: #b9d8ff;
-    --day-4-ink: #0e1521;
-  }
+:root.plain-font {
+  --clock: 700 clamp(48px, 21vw, 100px)/1.05 'B612', sans-serif;
+  --strong: 700;
+  font: 400 15px/1.45 'B612', sans-serif;
 }
 
 * { box-sizing: border-box; }
 body, p, h1, h2, h3, ul, fieldset { margin: 0; padding: 0; }
-h2, h3, legend { font-size: 1rem; font-weight: 700; }
+h1, h2, h3, legend, strong { font-weight: var(--strong); }
+h2, h3, legend { font-size: 1.15rem; }
 .quiet { color: var(--quiet); }
+::-webkit-scrollbar { width: 16px; }
+::-webkit-scrollbar-track { background: var(--field); }
+::-webkit-scrollbar-thumb { background: var(--edge); box-shadow: inset calc(-1 * var(--px)) calc(-1 * var(--px)) var(--shade); }
 
-button, input { font: inherit; color: inherit; }
+/* A frame one square thick with its corner squares missing. It lies outside the box, so the margin makes room. */
+button, input, select, .bar, .swatch {
+  --frame: var(--edge);
+  --inner: 0 0 transparent;
+  margin: var(--px);
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    0 calc(-1 * var(--px)) var(--frame), 0 var(--px) var(--frame),
+    calc(-1 * var(--px)) 0 var(--frame), var(--px) 0 var(--frame),
+    var(--inner);
+}
+
+button, input, select { font: inherit; color: inherit; }
 button {
-  padding: 0.5rem 0.9rem;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  background: transparent;
+  --inner: inset 0 calc(-1 * var(--px)) var(--shade);
+  padding: 0.35rem 0.8rem 0.45rem;
+  background: var(--panel);
+  color: var(--ink);
+  white-space: nowrap;
   cursor: pointer;
 }
-/* Calendar days keep their shade, and show an outline instead. */
-button:where(:not([class^='shade-'], :disabled)):hover { background: var(--ink); border-color: var(--ink); color: var(--page); }
-.calendar button:hover:not(:disabled) { outline: 2px solid var(--edge); }
+button:hover:where(:not(:disabled)) { --frame: var(--ink); background: var(--ink); color: var(--page); }
 button:disabled { opacity: 0.5; cursor: default; }
-input[type='number'], input[type='time'] {
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  background: var(--field);
-  color: var(--ink);
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 5px; }
+
+.primary { --frame: var(--ink); --inner: inset 0 calc(-1 * var(--px)) var(--ink-shade); background: var(--ink); color: var(--page); font-weight: var(--strong); }
+.primary:hover:where(:not(:disabled)) { --frame: var(--day-4); background: var(--day-4); color: var(--day-4-ink); }
+
+input[type='number'], input[type='time'], input[type='text'], select { padding: 0.3rem 0.5rem; background: var(--field); color: var(--ink); }
+input[type='number'] { width: 3.9rem; }
+input[type='text'] { flex: 1; min-width: 0; }
+/* The arrow is three stacked bars, each a square shorter at both ends. */
+select {
+  --bar: linear-gradient(var(--ink), var(--ink)) no-repeat;
+  appearance: none;
+  min-width: 0;
+  padding-right: 40px;
+  background:
+    var(--bar) right 12px top calc(50% - 4px) / 20px 4px,
+    var(--bar) right 16px top 50% / 12px 4px,
+    var(--bar) right 20px top calc(50% + 4px) / 4px 4px,
+    var(--field);
+  cursor: pointer;
 }
-input[type='number'] { width: 5rem; }
-input[type='checkbox'] { width: 1.1rem; height: 1.1rem; accent-color: var(--focus); }
-:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+input[type='checkbox'], input[type='radio'] { appearance: none; flex: none; width: 20px; height: 20px; background: var(--field); }
+input:checked { background: linear-gradient(var(--ink), var(--ink)) center / 12px 12px no-repeat var(--field); }
+input[type='range'] { appearance: none; height: 12px; background: var(--field); }
+input[type='range']::-webkit-slider-thumb { appearance: none; width: 16px; height: 28px; background: var(--ink); box-shadow: inset 0 calc(-1 * var(--px)) var(--ink-shade); }
+input[type='color'] { flex: none; width: 44px; height: 24px; padding: 0; background: none; cursor: pointer; }
+input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
+input[type='color']::-webkit-color-swatch { border: 0; border-radius: 0; }
 
-nav { display: flex; align-items: end; gap: 1.25rem; padding: 0 1.25rem; }
-nav button { padding: 0.7rem 0 0.5rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--quiet); }
-nav button[aria-current] { border-color: currentColor; color: var(--ink); font-weight: 700; }
-nav button:hover:not(:disabled) { background: transparent; border-color: var(--edge); color: var(--ink); }
-nav button[aria-current]:hover { border-color: currentColor; }
-nav .mute { margin-left: auto; line-height: 0; }
-nav button:focus-visible { outline-offset: -3px; }
+nav { display: flex; align-items: end; padding: 0.4rem 0.6rem 0; }
+nav button { margin: 0; padding: 0.35rem 0.9rem 0.45rem; font-size: 1.1rem; }
+nav button, nav button:hover:where(:not(:disabled)) { background: none; box-shadow: none; color: var(--quiet); }
+nav button:hover:where(:not(:disabled)) { color: var(--ink); }
+nav button[aria-current], nav button[aria-current]:hover:where(:not(:disabled)) {
+  background: var(--panel);
+  box-shadow: inset 0 var(--px) var(--focus-hi);
+  color: var(--ink);
+  font-weight: var(--strong);
+}
+nav .mute { align-self: center; margin-left: auto; padding: 0.5rem; line-height: 0; }
+nav button:focus-visible { outline-offset: -4px; }
 
-.alert { padding: 0.75rem 1.25rem; color: var(--alert); list-style: none; }
+.alert { padding: 0.6rem 1.1rem; color: var(--alert); list-style: none; }
 
-.panel { padding: 1.25rem; background: var(--panel); }
+/* The timer page fills the window; on a short one the room gives up some height. */
+#root:has(.room) { display: flex; flex-direction: column; height: 100vh; }
+#root:has(.room) main { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+main > section { flex: none; }
+
+.panel { padding: 0.7rem 1.1rem 0.9rem; border-bottom: var(--px) solid var(--field); background: var(--panel); }
 .panel.paused .clock { opacity: 0.65; }
-.panel.break { --panel: var(--rest-panel); --focus: var(--rest); }
-.state { font-size: 1.25rem; font-weight: 700; }
-.clock { font-size: clamp(4rem, 24vw, 8rem); font-weight: 700; line-height: 1.15; margin-left: -0.04em; font-variant-numeric: tabular-nums; }
-.detail, .notice { margin-top: 0.75rem; }
+.panel.break { --panel: var(--rest-panel); --focus: var(--rest); --focus-hi: var(--rest-hi); }
+.state { font-size: 1.35rem; font-weight: var(--strong); }
+.clock { margin-top: 0.2rem; font: var(--clock); font-variant-numeric: tabular-nums; letter-spacing: -0.04em; text-shadow: var(--px) var(--px) var(--field); }
+.detail, .notice { margin-top: 0.5rem; }
 
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1.25rem; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
 .controls > p { flex-basis: 100%; }
-.primary { border-color: transparent; background: var(--ink); color: var(--page); font-weight: 700; }
-.primary:hover:not(:disabled) { background: var(--day-4); border-color: transparent; color: var(--day-4-ink); }
 .length { display: flex; align-items: center; gap: 0.5rem; }
 
-.bar { position: relative; height: 1rem; border: 1px solid var(--edge); border-radius: 3px; background: var(--track); overflow: hidden; }
-.panel .bar { margin-top: 0.75rem; }
-.fill { position: absolute; inset: 0 auto 0 0; background: var(--focus); }
-.mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--mark); }
+.bar { position: relative; height: 20px; background: var(--track); overflow: hidden; }
+.panel .bar { margin-top: 0.5rem; }
+/* Blocks of three squares with a gap of one. */
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 12px, var(--track) 12px 16px),
+    linear-gradient(var(--focus-hi) 0 var(--px), var(--focus) var(--px));
+}
+.mark { position: absolute; top: 0; bottom: 0; width: var(--px); margin-left: calc(var(--px) / -2); background: var(--mark); }
 
-.day { display: grid; gap: 0.75rem; padding: 1.25rem; }
-.split { display: flex; justify-content: space-between; gap: 1rem; }
+.day { display: grid; gap: 0.2rem; padding: 0.7rem 1.1rem; }
+.split { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 
-.log { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 1.25rem; }
+.room { position: relative; flex: 0 1 176px; min-height: 136px; margin-top: auto; border-top: var(--px) solid var(--field); overflow: hidden; }
+.room canvas { position: absolute; bottom: 0; left: 0; image-rendering: pixelated; }
+
+.log { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding: 1rem 1.1rem; }
 .log header { display: flex; align-items: center; gap: 0.5rem; }
 .log header h2 { flex: 1; text-align: center; }
-.log header > button { padding: 0.35rem 0.7rem; line-height: 0; }
-.log h2 button { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.7rem; border-color: transparent; font-weight: 700; }
+.log header > button { padding: 0.45rem 0.6rem; line-height: 0; }
+.log h2 button { display: inline-flex; align-items: center; gap: 0.5rem; background: none; box-shadow: none; font-weight: var(--strong); }
+.log h2 button:hover:where(:not(:disabled)) { background: var(--panel); color: var(--ink); }
 .months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
-.months button { display: grid; gap: 0.1rem; padding: 0.6rem 0.3rem; border-color: var(--edge); }
-.months small { min-height: 1.5em; font-size: 0.8rem; color: var(--quiet); }
-.months button:hover small { color: inherit; }
-.months [aria-current] { outline: 3px solid var(--ink); font-weight: 700; }
+.months button { display: grid; padding: 0.5rem 0.3rem; }
+.months small { min-height: 1.3em; font-size: 0.9rem; color: var(--quiet); }
+.months button:hover:not(:disabled) small { color: inherit; }
+.months [aria-current] { --frame: var(--ink); font-weight: var(--strong); }
 .months [aria-current] small { font-weight: 400; }
 table { width: 100%; border-collapse: collapse; }
 th { font-weight: 400; color: var(--quiet); text-align: left; }
 .calendar { table-layout: fixed; }
 .calendar td { padding: 2px; }
-.calendar th { padding: 0 0.4rem; }
-.calendar button { display: flex; justify-content: space-between; align-items: start; width: 100%; min-height: 2.6rem; padding: 0.2rem 0.35rem; border-color: var(--edge); }
-.shade-0 { color: var(--day-0-ink); }
-.shade-1 { background: var(--day-1); color: var(--day-1-ink); }
-.shade-2 { background: var(--day-2); color: var(--day-2-ink); }
-.shade-3 { background: var(--day-3); color: var(--day-3-ink); }
-.shade-4 { background: var(--day-4); color: var(--day-4-ink); }
-.calendar button:disabled { border-color: transparent; }
+.calendar th { padding: 0 0.3rem; }
+.calendar button { display: flex; justify-content: space-between; align-items: start; width: 100%; min-height: 46px; margin: 0; padding: 2px 6px; box-shadow: inset 0 0 0 2px var(--edge); }
+.calendar button:is(.shade-1, .shade-2, .shade-3, .shade-4) { box-shadow: inset calc(-1 * var(--px)) calc(-1 * var(--px)) var(--shade), inset var(--px) var(--px) var(--lit); }
+.calendar button:disabled { box-shadow: none; }
+.calendar button:hover:not(:disabled) { outline: var(--px) solid var(--edge); }
+.calendar button[aria-pressed='true'], .calendar button[aria-pressed='true']:hover { outline: var(--px) solid var(--ink); }
 .calendar svg { margin-top: 0.3rem; }
-.calendar [aria-current] span { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-.calendar button[aria-pressed='true'], .calendar button[aria-pressed='true']:hover { outline: 3px solid var(--ink); }
+.calendar [aria-current] span { font-weight: var(--strong); text-decoration: underline 2px; text-underline-offset: 3px; }
+/* Calendar days keep their shade when pointed at. */
+.log .shade-0, .log .shade-0:hover { background: var(--page); color: var(--day-0-ink); }
+.log .shade-1, .log .shade-1:hover { background: var(--day-1); color: var(--day-1-ink); }
+.log .shade-2, .log .shade-2:hover { background: var(--day-2); color: var(--day-2-ink); }
+.log .shade-3, .log .shade-3:hover { background: var(--day-3); color: var(--day-3-ink); }
+.log .shade-4, .log .shade-4:hover { background: var(--day-4); color: var(--day-4-ink); }
 .legend { display: flex; align-items: center; gap: 0.35rem; }
-.legend i { width: 1rem; height: 1rem; border: 1px solid var(--edge); border-radius: 3px; }
-.sessions td, .sessions th { padding: 0.35rem 0.5rem 0.35rem 0; border-bottom: 1px solid var(--edge); }
+.legend i { width: 18px; height: 18px; border: 2px solid var(--edge); }
+.sessions td, .sessions th { padding: 0.25rem 0.5rem 0.25rem 0; border-bottom: 2px dotted var(--edge); }
 
-.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding: 1.25rem; }
-.settings fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; border: 0; min-width: 0; }
-.settings legend { padding: 0 0 0.75rem; }
-.settings label { display: flex; align-items: center; gap: 0.6rem; }
-.settings label:not(.check) > span:first-child { flex: 0 1 11rem; }
+.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 1rem 1.1rem; }
+.settings fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.7rem 0.8rem 0.8rem;
+  border: 0;
+  background: var(--panel);
+}
+/* Floated, so that it sits inside its box and not across the edge. */
+.settings legend { float: left; padding: 0; }
+.settings legend + * { clear: both; }
+.settings label { display: flex; align-items: center; gap: 0.5rem; }
+.settings label:has(input[type='number'], input[type='time']) > span:first-child { flex: 0 1 8.4rem; }
+.plain-font .settings label:has(input[type='number'], input[type='time']) > span:first-child { flex-basis: 10.5rem; }
+.settings label:has(input[type='text'], select) > span:first-child { flex: 0 1 6.5rem; }
+.settings label .quiet { white-space: nowrap; }
 .settings .alert { padding: 0; }
 .settings .controls { margin-top: 0; }
 .settings .controls > p { flex-basis: auto; }
-.settings .volume { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-.settings .volume label { flex: 1 1 12rem; min-width: 0; }
-.settings .volume label > span:first-child { flex-basis: 5rem; }
-.settings input[type='range'] { flex: 1; min-width: 0; accent-color: var(--focus); }
+.settings .volume { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.settings .volume label { flex: 1 1 11rem; min-width: 0; }
+.settings input[type='range'] { flex: 1; min-width: 0; }
+.palettes span { min-width: 0; overflow-wrap: anywhere; }
+.palettes { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0.4rem 0.6rem; padding-bottom: 0.3rem; }
+.plain-font .palettes { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.swatch { display: flex; flex: none; }
+.swatch i { width: 12px; height: 20px; }
+.swatch.unused { width: 60px; height: 20px; background: var(--field); }
 
 /* The time's-up window has no title bar, so the whole of it can be dragged. */
 .overlay-page { overflow: hidden; -webkit-app-region: drag; user-select: none; }
 .overlay-page button { -webkit-app-region: no-drag; }
-.overlay { height: 100vh; border: 2px solid var(--edge); }
-.overlay h1 { font-size: 1.5rem; line-height: 1.3; }
-.overlay .controls { margin-top: 0.9rem; }
+.overlay { height: 100vh; border: var(--px) solid var(--edge); }
+.overlay h1 { font-size: 1.6rem; line-height: 1.3; }

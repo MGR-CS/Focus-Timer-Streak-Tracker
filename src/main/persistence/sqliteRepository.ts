@@ -1,19 +1,25 @@
 import type Database from 'better-sqlite3';
 import type { Repository } from '../../core/ports.js';
-import { DEFAULT_SETTINGS } from '../../core/settings/settings.js';
-import type {
-  ActiveSessionRow,
-  DayRecord,
-  LastSession,
-  LogicalDate,
-  Settings,
-  TimerState,
+import { DEFAULT_SETTINGS, isReadyMade } from '../../core/settings/settings.js';
+import {
+  CUSTOM_IDS,
+  PALETTE_IDS,
+  type ActiveSessionRow,
+  type CustomPalette,
+  type DayRecord,
+  type LastSession,
+  type LogicalDate,
+  type Settings,
+  type TimerState,
 } from '../../core/types.js';
 import type { SessionLogEntry } from '../../shared/ipc.js';
 
 type SavedState = Exclude<TimerState, { status: 'IDLE' }>;
 
-/** Column names in the settings table. */
+/** Everything but the custom palettes, which have a table of their own. */
+type SimpleSetting = Exclude<keyof Settings, 'customPalettes'>;
+
+/** Keys in the settings table. */
 const SETTING_KEYS = {
   defaultSessionMinutes: 'default_session_minutes',
   breaksEnabled: 'breaks_enabled',
@@ -29,8 +35,10 @@ const SETTING_KEYS = {
   soundTicking: 'sound_ticking',
   soundButtons: 'sound_buttons',
   overlayEnabled: 'overlay_enabled',
-} as const satisfies Record<keyof Settings, string>;
-const SETTING_NAMES = Object.keys(SETTING_KEYS) as (keyof Settings)[];
+  palette: 'palette',
+  plainFont: 'plain_font',
+} as const satisfies Record<SimpleSetting, string>;
+const SETTING_NAMES = Object.keys(SETTING_KEYS) as SimpleSetting[];
 
 interface ActiveRow {
   id: string;
@@ -49,6 +57,13 @@ interface LastRow {
   cycle_position: number;
   status: SavedState['status'];
   logical_date: string;
+}
+
+interface CustomPaletteRow extends Omit<CustomPalette, 'base'> {
+  /** 1 to 3. */
+  slot: number;
+  /** Place in PALETTE_IDS. */
+  base: number;
 }
 
 export class SqliteRepository implements Repository {
@@ -123,17 +138,30 @@ export class SqliteRepository implements Repository {
     const entries = SETTING_NAMES.map((name) => {
       const value = values.get(SETTING_KEYS[name]);
       if (value === undefined) throw new Error(`Setting ${SETTING_KEYS[name]} is missing from the database.`);
-      return [name, typeof DEFAULT_SETTINGS[name] === 'boolean' ? value === 1 : value];
+      return [name, fromStored(name, value)];
     });
-    return Object.fromEntries(entries) as Settings;
+    const customs = new Map(this.sql.customPalettes.all().map((row) => [row.slot, row]));
+    const customPalettes = CUSTOM_IDS.map((id, index) => {
+      const row = customs.get(index + 1);
+      if (row === undefined) return [id, null];
+      const { slot: _slot, base, ...rest } = row;
+      return [id, { ...rest, base: PALETTE_IDS[base] }];
+    });
+    return Object.fromEntries([...entries, ['customPalettes', Object.fromEntries(customPalettes)]]) as Settings;
   }
 
   saveSettings(settings: Settings, today: LogicalDate): void {
     this.db.transaction(() => {
       const goalChanged = settings.dailyGoalMinutes !== this.loadSettings().dailyGoalMinutes;
       for (const name of SETTING_NAMES) {
-        this.sql.updateSetting.run(Number(settings[name]), SETTING_KEYS[name]);
+        this.sql.updateSetting.run(toStored(settings[name]), SETTING_KEYS[name]);
       }
+      this.sql.clearCustomPalettes.run();
+      CUSTOM_IDS.forEach((id, index) => {
+        const custom = settings.customPalettes[id];
+        if (custom === null) return;
+        this.sql.insertCustomPalette.run({ ...custom, slot: index + 1, base: PALETTE_IDS.indexOf(custom.base) });
+      });
       if (goalChanged) {
         this.sql.ensureDay.run(today, settings.dailyGoalMinutes);
         this.sql.updateGoalsFrom.run(settings.dailyGoalMinutes, today);
@@ -149,6 +177,20 @@ export class SqliteRepository implements Repository {
   loadSessions(date: LogicalDate): readonly SessionLogEntry[] {
     return this.sql.sessionsOfDay.all(date);
   }
+}
+
+/** Custom palettes are stored in `palette` as 101 to 103, clear of the ready-made ones. */
+const CUSTOM_BASE = 101;
+
+/** The settings table holds whole numbers: 0 or 1 for a switch, a place in PALETTE_IDS or a custom one for the palette. */
+function toStored(value: Settings[SimpleSetting]): number {
+  if (typeof value !== 'string') return Number(value);
+  return isReadyMade(value) ? PALETTE_IDS.indexOf(value) : CUSTOM_BASE + CUSTOM_IDS.indexOf(value);
+}
+
+function fromStored(name: SimpleSetting, value: number): Settings[SimpleSetting] {
+  if (name === 'palette') return PALETTE_IDS[value] ?? CUSTOM_IDS[value - CUSTOM_BASE] ?? DEFAULT_SETTINGS.palette;
+  return typeof DEFAULT_SETTINGS[name] === 'boolean' ? value === 1 : value;
 }
 
 function prepare(db: Database.Database) {
@@ -179,6 +221,14 @@ function prepare(db: Database.Database) {
     ),
     settings: db.prepare<[], { key: string; value: number }>(`SELECT key, value FROM settings`),
     updateSetting: db.prepare<[number, string]>(`UPDATE settings SET value = ? WHERE key = ?`),
+    customPalettes: db.prepare<[], CustomPaletteRow>(
+      `SELECT slot, name, base, page, panel, text, focus, rest FROM custom_palettes`,
+    ),
+    clearCustomPalettes: db.prepare(`DELETE FROM custom_palettes`),
+    insertCustomPalette: db.prepare<[CustomPaletteRow]>(
+      `INSERT INTO custom_palettes (slot, name, base, page, panel, text, focus, rest)
+       VALUES (@slot, @name, @base, @page, @panel, @text, @focus, @rest)`,
+    ),
     days: db.prepare<[], DayRecord>(
       `SELECT logical_date AS logicalDate, goal_minutes AS goalMinutes,
               credited_ms AS creditedMs, session_count AS sessionCount

@@ -1,16 +1,27 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, type BrowserWindowConstructorOptions, screen } from 'electron';
 
-const OVERLAY = { width: 340, height: 170, margin: 16 };
+const OVERLAY = { width: 340, height: 176, margin: 16 };
 
-export function createMainWindow(): BrowserWindow {
-  const window = open('index', { width: 440, height: 660, minWidth: 360, minHeight: 480, title: 'Focus Timer' });
+/** `background` fills the window until its page is drawn. */
+export function createMainWindow(background: string): BrowserWindow {
+  const { workArea } = screen.getPrimaryDisplay();
+  const window = open('index', {
+    width: 440,
+    // Room for the title bar on small screens, where the picture gives way.
+    height: Math.min(700, workArea.height - 48),
+    useContentSize: true,
+    minWidth: 360,
+    minHeight: 480,
+    title: 'Focus Timer',
+    backgroundColor: background,
+  });
   window.once('ready-to-show', () => window.show());
   return window;
 }
 
 /** The time's-up window: small, above other apps, in the corner of the screen in use. */
-export function createOverlay(): BrowserWindow {
+export function createOverlay(background: string): BrowserWindow {
   const { width, height, margin } = OVERLAY;
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const window = open('overlay', {
@@ -25,6 +36,7 @@ export function createOverlay(): BrowserWindow {
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
+    backgroundColor: background,
   });
   window.setAlwaysOnTop(true, 'screen-saver');
   // Shown without focus, so that typing in another app carries on there.

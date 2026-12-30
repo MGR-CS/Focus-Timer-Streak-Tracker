@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DEFAULT_SETTINGS, invalidSettings } from '../../src/core/settings/settings.js';
-import type { Settings } from '../../src/core/types.js';
+import type { CustomPalette, Settings } from '../../src/core/types.js';
+import { customPalette, settings } from './support/builders.js';
 
 test('the defaults are valid and match the agreed values', () => {
   expect(invalidSettings(DEFAULT_SETTINGS)).toEqual([]);
@@ -19,10 +20,13 @@ test('the defaults are valid and match the agreed values', () => {
     soundTicking: false,
     soundButtons: false,
     overlayEnabled: true,
+    palette: 'midnight',
+    plainFont: false,
+    customPalettes: { custom1: null, custom2: null, custom3: null },
   });
 });
 
-// Same limits as the CHECK in 002_sound_and_overlay.sql.
+// Same limits as the CHECK in 004_custom_palettes.sql.
 test.each<[keyof Settings, number, number]>([
   ['defaultSessionMinutes', 1, 600],
   ['breakCount', 1, 20],
@@ -35,4 +39,41 @@ test.each<[keyof Settings, number, number]>([
   expect(problems(min)).toEqual([]);
   expect(problems(max)).toEqual([]);
   for (const bad of [min - 1, max + 1, min + 0.5, Number.NaN]) expect(problems(bad)).toEqual([key]);
+});
+
+describe('custom palettes', () => {
+  const problems = (over: Partial<CustomPalette>) =>
+    invalidSettings(settings({ customPalettes: { custom1: null, custom2: customPalette(over), custom3: null } }));
+
+  test.each<Partial<CustomPalette>>([
+    { name: 'x' },
+    { name: 'x'.repeat(20) },
+    { page: -1, panel: 0, text: 0xffffff },
+    { base: 'retro' },
+  ])('%o is accepted', (over) => {
+    expect(problems(over)).toEqual([]);
+  });
+
+  test.each<Partial<CustomPalette>>([
+    { name: '' },
+    { name: '  ' },
+    { name: 'x'.repeat(21) },
+    { page: -2 },
+    { panel: 0x1000000 },
+    { text: 0.5 },
+    { focus: Number.NaN },
+    { base: 'custom1' as CustomPalette['base'] },
+  ])('%o is not', (over) => {
+    expect(problems(over)).toEqual(['customPalettes']);
+  });
+
+  test('one can be chosen only if it exists', () => {
+    const customPalettes = { custom1: null, custom2: customPalette(), custom3: null };
+    expect(invalidSettings(settings({ customPalettes, palette: 'custom2' }))).toEqual([]);
+    expect(invalidSettings(settings({ customPalettes, palette: 'custom1' }))).toEqual(['palette']);
+  });
+});
+
+test('an unknown palette is not accepted', () => {
+  expect(invalidSettings({ ...DEFAULT_SETTINGS, palette: 'sunset' as Settings['palette'] })).toEqual(['palette']);
 });

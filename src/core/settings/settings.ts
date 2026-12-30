@@ -1,6 +1,6 @@
-import type { Settings } from '../types.js';
+import { CUSTOM_IDS, type CustomPalette, PALETTE_IDS, type PaletteId, type Settings } from '../types.js';
 
-/** Same values as the INSERTs in 001_initial.sql and 002_sound_and_overlay.sql. */
+/** Same values as the INSERTs in the migrations. */
 export const DEFAULT_SETTINGS: Settings = {
   defaultSessionMinutes: 25,
   breaksEnabled: true,
@@ -16,9 +16,12 @@ export const DEFAULT_SETTINGS: Settings = {
   soundTicking: false,
   soundButtons: false,
   overlayEnabled: true,
+  palette: 'midnight',
+  customPalettes: { custom1: null, custom2: null, custom3: null },
+  plainFont: false,
 };
 
-/** Same limits as the CHECK in 002_sound_and_overlay.sql. */
+/** Same limits as the CHECK in 004_custom_palettes.sql. */
 export const SETTING_LIMITS = {
   defaultSessionMinutes: { min: 1, max: 600 },
   breakCount: { min: 1, max: 20 },
@@ -27,6 +30,8 @@ export const SETTING_LIMITS = {
   dayStartMinute: { min: 0, max: 1439 },
   soundVolume: { min: 0, max: 100 },
 } as const;
+
+export const MAX_PALETTE_NAME = 20;
 
 type NumericSetting = keyof typeof SETTING_LIMITS;
 
@@ -37,5 +42,21 @@ export function isWithinLimits(key: NumericSetting, value: number): boolean {
 
 /** Names of the settings whose values are not allowed; empty when all are fine. */
 export function invalidSettings(settings: Settings): (keyof Settings)[] {
-  return (Object.keys(SETTING_LIMITS) as NumericSetting[]).filter((key) => !isWithinLimits(key, settings[key]));
+  const numbers = (Object.keys(SETTING_LIMITS) as NumericSetting[]).filter((key) => !isWithinLimits(key, settings[key]));
+  const { palette, customPalettes } = settings;
+  const customsOk = CUSTOM_IDS.every((id) => customPalettes[id] === null || isValidCustom(customPalettes[id]));
+  const paletteOk = isReadyMade(palette) || (CUSTOM_IDS.includes(palette) && customPalettes[palette] !== null);
+  return [...numbers, ...(customsOk ? [] : (['customPalettes'] as const)), ...(paletteOk ? [] : (['palette'] as const))];
+}
+
+export const isReadyMade = (palette: Settings['palette']): palette is PaletteId =>
+  (PALETTE_IDS as readonly string[]).includes(palette);
+
+function isValidCustom({ name, base, page, panel, text, focus, rest }: CustomPalette): boolean {
+  return (
+    name.trim() !== '' &&
+    name.length <= MAX_PALETTE_NAME &&
+    PALETTE_IDS.includes(base) &&
+    [page, panel, text, focus, rest].every((colour) => Number.isInteger(colour) && colour >= -1 && colour <= 0xffffff)
+  );
 }

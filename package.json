@@ -1,7 +1,7 @@
 {
   "name": "focus-timer-streak-tracker",
   "productName": "Focus Timer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Offline focus timer and streak tracker",
   "author": "Mark Gabrielle A. Rites",
   "private": true,
@@ -21,6 +21,8 @@
   },
   "devDependencies": {
     "@fontsource/b612": "^5.3.1",
+    "@fontsource/jersey-15": "^6.0.0",
+    "@fontsource/press-start-2p": "^6.0.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",

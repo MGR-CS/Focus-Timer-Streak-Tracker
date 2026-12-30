@@ -168,6 +168,25 @@ export type ComputeStreak = (
 
 /* ---------- Settings ---------- */
 
+/** In the order they are stored: only ever add to the end. */
+export const PALETTE_IDS = ['midnight', 'daylight', 'dark', 'blossom', 'retro', 'contrast'] as const;
+export type PaletteId = (typeof PALETTE_IDS)[number];
+
+export const CUSTOM_IDS = ['custom1', 'custom2', 'custom3'] as const;
+export type CustomId = (typeof CUSTOM_IDS)[number];
+
+/** One of the user's own palettes: a ready-made one with up to five colours changed. */
+export interface CustomPalette {
+  readonly name: string;
+  readonly base: PaletteId;
+  /** Each 0xRRGGBB, or -1 to use the base's. */
+  readonly page: number;
+  readonly panel: number;
+  readonly text: number;
+  readonly focus: number;
+  readonly rest: number;
+}
+
 export interface Settings {
   readonly defaultSessionMinutes: number;
   readonly breaksEnabled: boolean;
@@ -189,6 +208,12 @@ export interface Settings {
   readonly soundButtons: boolean;
   /** The time's-up window on top of other apps. */
   readonly overlayEnabled: boolean;
+
+  readonly palette: PaletteId | CustomId;
+  /** Null for one that has never been used. */
+  readonly customPalettes: Readonly<Record<CustomId, CustomPalette | null>>;
+  /** A plain font in place of the pixel ones. */
+  readonly plainFont: boolean;
 }
 
 /* ---------- What the app shows ---------- */

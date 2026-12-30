@@ -185,7 +185,8 @@ test("the time's-up window appears on top without taking the keyboard, and drive
 
   // Skipping the break from here closes the window and moves the timer on.
   const closes = overlay.waitForEvent('close');
-  await button(overlay, 'Skip break').click();
+  // The window can be gone before the click reports back; what follows shows that it worked.
+  await button(overlay, 'Skip break').click().catch(() => undefined);
   await closes;
   expect(await state(page)).toBe('Finished');
   expect(await overlayWindow(app)).toBeNull();
@@ -198,7 +199,7 @@ test("closing the time's-up window leaves the break running, and closing the app
   let opens = app.waitForEvent('window');
   await button(page, 'Resume').click();
   const closes = (await opens).waitForEvent('close');
-  await button(await opens, 'Close').click();
+  await button(await opens, 'Close').click().catch(() => undefined);
   await closes;
   await page.waitForTimeout(2_500);
   expect(await state(page)).toBe('Break');
@@ -309,6 +310,152 @@ test('settings are checked, saved and used, and survive a restart', async () => 
   await button(page, 'Settings').click();
   expect(await page.getByLabel('A new day starts at').inputValue()).toBe('04:30');
   expect(await page.getByLabel('Take breaks between sessions').isChecked()).toBe(false);
+});
+
+const pageColour = (page: Page) => page.evaluate('getComputedStyle(document.documentElement).backgroundColor');
+const MIDNIGHT = 'rgb(22, 31, 44)';
+const RETRO = 'rgb(207, 220, 168)';
+
+test('a palette shows at once, is kept only when saved, and reaches the time is up window', async () => {
+  const folder = dataFolder();
+  seedSession(folder, 2_000);
+  const { app, page } = await open(folder);
+  expect(await pageColour(page)).toBe(MIDNIGHT);
+
+  await button(page, 'Settings').click();
+  await page.getByRole('radio', { name: 'Retro' }).check();
+  await expect.poll(() => pageColour(page)).toBe(RETRO);
+  await button(page, 'Timer').click();
+  await expect.poll(() => pageColour(page)).toBe(MIDNIGHT);
+
+  await button(page, 'Settings').click();
+  expect(await page.getByRole('radio', { name: 'Midnight' }).isChecked()).toBe(true);
+  await page.getByRole('radio', { name: 'Retro' }).check();
+  await button(page, 'Save settings').click();
+  await page.getByText('Settings saved.').waitFor();
+  await button(page, 'Timer').click();
+  expect(await pageColour(page)).toBe(RETRO);
+
+  const opens = app.waitForEvent('window');
+  await button(page, 'Resume').click();
+  const overlay = await opens;
+  await overlay.getByRole('heading', { name: 'Session done' }).waitFor();
+  expect(await pageColour(overlay)).toBe(RETRO);
+});
+
+test('up to three custom palettes can be colored, named and switched between, and survive a restart', async () => {
+  const folder = dataFolder();
+  const first = await open(folder);
+  const settings = first.page;
+  const palette = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
+  const bodyFont = (page: Page) => page.evaluate('getComputedStyle(document.body).fontFamily');
+  expect(await bodyFont(settings)).toContain('Jersey 15');
+  await button(settings, 'Settings').click();
+  // The ready-made ones cannot be changed.
+  expect(await settings.getByLabel('Focus bar color').count()).toBe(0);
+
+  // An unused one starts as a copy of the palette it is chosen from.
+  await palette(settings, 'Retro').check();
+  await palette(settings, 'Custom 1').check();
+  await expect.poll(() => pageColour(settings)).toBe(RETRO);
+  await settings.getByLabel('Focus bar color').fill('#e08030');
+  await settings.getByLabel('Palette name').fill('Orange tea');
+  await palette(settings, 'Orange tea').waitFor();
+
+  await palette(settings, 'Custom 2').check();
+  await settings.getByLabel('Background').fill('#101010');
+  await settings.getByLabel('Palette name').fill('   ');
+  await settings.getByLabel('Use a plain font').check();
+  await button(settings, 'Save settings').click();
+  await settings.getByText('Settings saved.').waitFor();
+  // A blank name goes back to the usual one.
+  expect(await settings.getByLabel('Palette name').inputValue()).toBe('Custom 2');
+  await first.app.close();
+
+  const { page } = await open(folder);
+  expect(await pageColour(page)).toBe('rgb(16, 16, 16)');
+  expect(await bodyFont(page)).toContain('B612');
+  await button(page, 'Settings').click();
+  expect(await palette(page, 'Custom 2').isChecked()).toBe(true);
+  expect(await page.getByLabel('Focus bar color').inputValue()).toBe('#e08030'); // copied from the first
+
+  await palette(page, 'Orange tea').check();
+  await expect.poll(() => pageColour(page)).toBe(RETRO);
+  expect(await page.getByLabel('Focus bar color').inputValue()).toBe('#e08030');
+
+  // Reset goes back to the colors it is based on; another base replaces them.
+  await button(page, 'Reset colors').click();
+  expect(await page.getByLabel('Focus bar color').inputValue()).toBe('#5c7850');
+  await page.getByLabel('Based on').selectOption('Blossom');
+  expect(await page.getByLabel('Focus bar color').inputValue()).toBe('#c23a72');
+  expect(await page.getByLabel('Palette name').inputValue()).toBe('Orange tea');
+});
+
+test('the timer page fits its window without scrolling, in both fonts', async () => {
+  const folder = dataFolder();
+  const { page } = await open(folder);
+  const overflow = () =>
+    page.evaluate(`[document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth]
+      .map((extra) => Math.max(0, extra))`);
+  for (const plain of [false, true]) {
+    if (plain) {
+      await button(page, 'Settings').click();
+      await page.getByLabel('Use a plain font').check();
+      await button(page, 'Save settings').click();
+      await page.getByText('Settings saved.').waitFor();
+      await button(page, 'Timer').click();
+    }
+    expect(await overflow()).toEqual([0, 0]);
+    await button(page, 'Start session').click();
+    await button(page, 'Stop').click();
+    await button(page, 'Keep session').waitFor();
+    expect(await overflow()).toEqual([0, 0]);
+    await button(page, 'Stop session').click();
+    await button(page, 'Done').click();
+  }
+});
+
+test('buttons stay where they are when pointed at', async () => {
+  const { page } = await open(dataFolder());
+  // One that jumps away leaves the pointer behind, then snaps back: only the event shows it.
+  await page.evaluate(`window.left = [];
+    document.addEventListener('pointerout', (event) => {
+      if (event.target.closest('button')) left.push(event.target.closest('button').outerHTML.slice(0, 90));
+    });`);
+  const moved: unknown[] = [];
+  for (const view of ['Timer', 'Log', 'Settings']) {
+    await button(page, view).click();
+    for (const each of await page.locator('button:enabled').all()) {
+      await each.scrollIntoViewIfNeeded();
+      const box = (await each.boundingBox())!;
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(40);
+      await page.evaluate('left.length = 0');
+      // Off its icon, which has edges of its own.
+      await page.mouse.move(box.x + box.width / 2, box.y + 3);
+      await page.waitForTimeout(80);
+      moved.push(...((await page.evaluate('left')) as unknown[]));
+    }
+  }
+  expect(moved).toEqual([]);
+});
+
+test('no page is wider than the smallest window', async () => {
+  const { app, page } = await open(dataFolder());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(344, 480));
+  for (const font of ['pixel', 'plain']) {
+    for (const view of ['Timer', 'Log', 'Settings']) {
+      await button(page, view).click();
+      expect([font, view, await page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')]).toEqual([font, view, true]);
+    }
+    await page.getByRole('radio', { name: 'Custom 1' }).check();
+    await page.getByLabel('Palette name').fill('W'.repeat(20));
+    expect([font, await page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')]).toEqual([font, true]);
+    await page.getByLabel('Palette name').fill('Custom 1');
+    await page.getByLabel('Use a plain font').check();
+    await button(page, 'Save settings').click();
+    await page.getByText('Settings saved.').waitFor();
+  }
 });
 
 test('a sleep signal pauses at once and says why', async () => {

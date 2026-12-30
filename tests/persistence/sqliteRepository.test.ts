@@ -35,9 +35,18 @@ test('every setting survives saving and loading', () => {
     soundTicking: true,
     soundButtons: true,
     overlayEnabled: false,
+    palette: 'custom2',
+    plainFont: true,
+    customPalettes: {
+      custom1: null,
+      custom2: { name: "Mark's night", base: 'retro', page: 0, panel: 0x123456, text: 0xffffff, focus: 0xe08030, rest: -1 },
+      custom3: { name: 'Custom 3', base: 'contrast', page: -1, panel: -1, text: -1, focus: -1, rest: 1 },
+    },
   };
   repository.saveSettings(changed, '2026-12-24');
   expect(repository.loadSettings()).toEqual(changed);
+  repository.saveSettings(DEFAULT_SETTINGS, '2026-12-24');
+  expect(repository.loadSettings()).toEqual(DEFAULT_SETTINGS);
 });
 
 test('an active session comes back exactly as it was saved', () => {
