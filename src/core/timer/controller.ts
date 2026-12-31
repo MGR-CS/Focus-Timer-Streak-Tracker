@@ -173,6 +173,25 @@ export class TimerController {
     return this.done();
   }
 
+  pauseBreak(): CommandResult {
+    if (this.breakState.status !== 'ON') return refuse('There is no break to pause.');
+    this.breakState = { status: 'PAUSED', remainingMs: this.breakRemainingMs()! };
+    return this.done();
+  }
+
+  resumeBreak(): CommandResult {
+    if (this.breakState.status !== 'PAUSED') return refuse('There is no paused break.');
+    this.breakState = { status: 'ON', endsAtMonoMs: this.clock.now().monoMs + this.breakState.remainingMs };
+    return this.done();
+  }
+
+  private breakRemainingMs(): number | null {
+    const { breakState } = this;
+    if (breakState.status === 'OFF') return null;
+    if (breakState.status === 'PAUSED') return breakState.remainingMs;
+    return Math.max(0, breakState.endsAtMonoMs - this.clock.now().monoMs);
+  }
+
   getSettings(): Settings {
     return this.settings;
   }
@@ -290,10 +309,8 @@ export class TimerController {
         sessionCount: 0,
       },
       streak: computeStreak(this.days, today, open),
-      breakRemainingMs:
-        this.breakState.status === 'ON'
-          ? Math.max(0, this.breakState.endsAtMonoMs - this.clock.now().monoMs)
-          : null,
+      breakRemainingMs: this.breakRemainingMs(),
+      breakPaused: this.breakState.status === 'PAUSED',
       cycle: { position, total: Math.max(position, settings.breaksEnabled ? settings.breakCount + 1 : 1) },
       pet: this.checkedPet(),
       tasks: this.taskViews(),

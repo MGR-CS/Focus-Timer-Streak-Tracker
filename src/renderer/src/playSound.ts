@@ -1,5 +1,5 @@
 import type { Moment } from '../../core/moments.js';
-import type { Settings } from '../../core/types.js';
+import type { Settings, SoundId } from '../../core/types.js';
 
 export type Sound = Moment | 'hover' | 'press';
 
@@ -37,25 +37,86 @@ const SWITCH: Record<Sound, 'soundEnds' | 'soundAlmostUp' | 'soundTicking' | 'so
 /** Loudness of one note at 0 to 100. At 100 the overlapping notes still stay below clipping. */
 const LOUDEST = 0.4;
 
+/** The chime repeats, so that it is hard to miss. */
+const CHIME_TIMES = 3;
+const CHIME_EVERY_S = 1.5;
+
+/** Built into the page as text, because it may not load anything at run time. */
+const FILES = import.meta.glob<string>('./sounds/*.ogg', { eager: true, query: '?inline', import: 'default' });
+
+type Ending = 'sessionEnd' | 'breakEnd' | 'cycleEnd';
+const isEnding = (sound: Sound): sound is Ending => SWITCH[sound] === 'soundEnds';
+
 /** Plays the sound if the settings allow it. */
 export function playIfOn(sound: Sound, settings: Settings): void {
-  if (!settings.soundMuted && settings[SWITCH[sound]]) playSound(sound, settings.soundVolume);
+  if (settings.soundMuted || !settings[SWITCH[sound]]) return;
+  if (isEnding(sound)) playEnding(sound === 'breakEnd' ? settings.breakSound : settings.sessionSound, sound, settings.soundVolume);
+  else playNotes(sound, settings.soundVolume, 0);
 }
 
 let context: AudioContext | null = null;
 let playing = 0;
+/** What an ending is made of, so that it can be cut short. Replaced whenever another begins. */
+let ending: AudioScheduledSourceNode[] = [];
 
-/** Tones made on the spot, so there are no sound files and nothing to download. */
-export function playSound(sound: Sound, volume: number): void {
-  const peak = (volume / 100) * LOUDEST * SOUNDS[sound].loudness;
-  if (peak <= 0) return;
+export function stopEnding(): void {
+  for (const source of ending) source.stop();
+  ending = [];
+}
+
+/** Plays one of the endings, in place of any that is still going. The chime differs for each; the others do not. */
+export function playEnding(id: SoundId, moment: Ending, volume: number): void {
+  stopEnding();
+  if (volume <= 0) return;
+  if (id === 'chime') {
+    for (let time = 0; time < CHIME_TIMES; time++) ending.push(...playNotes(moment, volume, time * CHIME_EVERY_S));
+    return;
+  }
+  const mine = ending;
+  void load(id).then((buffer) => {
+    if (ending !== mine) return; // stopped or replaced while it loaded
+    const audio = wake();
+    const source = new AudioBufferSourceNode(audio, { buffer });
+    source.connect(new GainNode(audio, { gain: volume / 100 })).connect(audio.destination);
+    source.start();
+    ending.push(track(source));
+  });
+}
+
+const loaded = new Map<SoundId, Promise<AudioBuffer>>();
+function load(id: SoundId): Promise<AudioBuffer> {
+  const known = loaded.get(id);
+  if (known !== undefined) return known;
+  const text = FILES[`./sounds/${id}.ogg`]!;
+  const bytes = Uint8Array.from(atob(text.slice(text.indexOf(',') + 1)), (letter) => letter.charCodeAt(0));
+  const loading = wake().decodeAudioData(bytes.buffer);
+  loaded.set(id, loading);
+  return loading;
+}
+
+function wake(): AudioContext {
   context ??= new AudioContext();
-  const audio = context;
-  void audio.resume();
+  void context.resume();
+  return context;
+}
 
-  const { pitches, gapS, lengthS } = SOUNDS[sound];
-  pitches.forEach((frequency, index) => {
-    const begin = audio.currentTime + 0.02 + index * gapS;
+/** A running context keeps the audio device busy, so rest it once nothing plays. */
+function track<Source extends AudioScheduledSourceNode>(source: Source): Source {
+  playing++;
+  source.addEventListener('ended', () => {
+    if (--playing === 0) void context?.suspend();
+  });
+  return source;
+}
+
+/** Tones made on the spot. */
+function playNotes(sound: Sound, volume: number, delayS: number): AudioScheduledSourceNode[] {
+  const { pitches, gapS, lengthS, loudness } = SOUNDS[sound];
+  const peak = (volume / 100) * LOUDEST * loudness;
+  if (peak <= 0) return [];
+  const audio = wake();
+  return pitches.map((frequency, index) => {
+    const begin = audio.currentTime + 0.02 + delayS + index * gapS;
     const tone = new OscillatorNode(audio, { frequency });
     const level = new GainNode(audio, { gain: 0 });
     level.gain.setValueAtTime(0, begin);
@@ -64,10 +125,6 @@ export function playSound(sound: Sound, volume: number): void {
     tone.connect(level).connect(audio.destination);
     tone.start(begin);
     tone.stop(begin + lengthS);
-    playing++;
-    tone.addEventListener('ended', () => {
-      // A running context keeps the audio device busy, so rest it between sounds.
-      if (--playing === 0) void audio.suspend();
-    });
+    return track(tone);
   });
 }

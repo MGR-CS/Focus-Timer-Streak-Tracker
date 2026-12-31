@@ -40,6 +40,8 @@ export interface FocusTimerApi {
   abandon(): Promise<CommandResult>;
   acknowledge(): Promise<CommandResult>;
   skipBreak(): Promise<CommandResult>;
+  pauseBreak(): Promise<CommandResult>;
+  resumeBreak(): Promise<CommandResult>;
 
   getDays(): Promise<readonly DayRecord[]>;
   getSessions(date: LogicalDate): Promise<readonly SessionLogEntry[]>;

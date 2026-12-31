@@ -1,4 +1,4 @@
-import { CUSTOM_IDS, type CustomPalette, PALETTE_IDS, type PaletteId, type Settings } from '../types.js';
+import { CUSTOM_IDS, type CustomPalette, PALETTE_IDS, type PaletteId, type Settings, SOUND_IDS } from '../types.js';
 
 /** Same values as the INSERTs in the migrations. */
 export const DEFAULT_SETTINGS: Settings = {
@@ -16,6 +16,8 @@ export const DEFAULT_SETTINGS: Settings = {
   soundTicking: false,
   soundButtons: false,
   overlayEnabled: true,
+  sessionSound: 'chime',
+  breakSound: 'chime',
   palette: 'midnight',
   customPalettes: { custom1: null, custom2: null, custom3: null },
   plainFont: false,
@@ -23,7 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   holiday: false,
 };
 
-/** Same limits as the CHECK in 005_pet.sql. */
+/** Same limits as the CHECK in 007_ending_sounds.sql. */
 export const SETTING_LIMITS = {
   defaultSessionMinutes: { min: 1, max: 600 },
   breakCount: { min: 1, max: 20 },
@@ -48,7 +50,8 @@ export function invalidSettings(settings: Settings): (keyof Settings)[] {
   const { palette, customPalettes } = settings;
   const customsOk = CUSTOM_IDS.every((id) => customPalettes[id] === null || isValidCustom(customPalettes[id]));
   const paletteOk = isReadyMade(palette) || (CUSTOM_IDS.includes(palette) && customPalettes[palette] !== null);
-  return [...numbers, ...(customsOk ? [] : (['customPalettes'] as const)), ...(paletteOk ? [] : (['palette'] as const))];
+  const sounds = (['sessionSound', 'breakSound'] as const).filter((key) => !SOUND_IDS.includes(settings[key]));
+  return [...numbers, ...sounds, ...(customsOk ? [] : (['customPalettes'] as const)), ...(paletteOk ? [] : (['palette'] as const))];
 }
 
 export const isReadyMade = (palette: Settings['palette']): palette is PaletteId =>

@@ -293,6 +293,35 @@ export function describeController(createRepository: (settings: Partial<Settings
       expect(app.snapshot.breakRemainingMs).toBeNull();
     });
 
+    test('a break can be paused for as long as needed, and goes on from there', () => {
+      const app = setup();
+      expect(app.controller.pauseBreak().ok).toBe(false);
+      ok(app.controller.start(25));
+      app.run(minutes(25));
+      app.run(minutes(2));
+      expect(ok(app.controller.pauseBreak())).toMatchObject({ breakRemainingMs: minutes(3), breakPaused: true });
+      expect(app.controller.pauseBreak().ok).toBe(false);
+      app.run(minutes(20));
+      app.clock.advance(minutes(60)); // asleep
+      app.controller.tick();
+      expect(app.snapshot).toMatchObject({ breakRemainingMs: minutes(3), breakPaused: true });
+      expect(ok(app.controller.resumeBreak())).toMatchObject({ breakRemainingMs: minutes(3), breakPaused: false });
+      expect(app.controller.resumeBreak().ok).toBe(false);
+      app.run(minutes(3));
+      expect(app.snapshot).toMatchObject({ breakRemainingMs: null, breakPaused: false });
+    });
+
+    test('a paused break can be skipped, or cut short by starting the next session', () => {
+      for (const end of ['skipBreak', 'start'] as const) {
+        const app = setup();
+        ok(app.controller.start(25));
+        app.run(minutes(26));
+        ok(app.controller.pauseBreak());
+        const after = ok(end === 'start' ? app.controller.start(25) : app.controller.skipBreak());
+        expect(after).toMatchObject({ breakRemainingMs: null, breakPaused: false, cycle: { position: end === 'start' ? 2 : 1 } });
+      }
+    });
+
     test('a break can be skipped, or cut short by starting the next session', () => {
       const app = setup();
       ok(app.controller.start(25));

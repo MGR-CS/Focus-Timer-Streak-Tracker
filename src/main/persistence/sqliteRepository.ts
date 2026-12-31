@@ -12,6 +12,7 @@ import {
   type LogicalDate,
   type PetRecord,
   type Settings,
+  SOUND_IDS,
   type TaskDraft,
   type TaskRecord,
   type TaskTime,
@@ -40,6 +41,8 @@ const SETTING_KEYS = {
   soundTicking: 'sound_ticking',
   soundButtons: 'sound_buttons',
   overlayEnabled: 'overlay_enabled',
+  sessionSound: 'session_sound',
+  breakSound: 'break_sound',
   palette: 'palette',
   plainFont: 'plain_font',
   petVisible: 'pet_visible',
@@ -165,7 +168,7 @@ export class SqliteRepository implements Repository {
     this.db.transaction(() => {
       const goalChanged = settings.dailyGoalMinutes !== this.loadSettings().dailyGoalMinutes;
       for (const name of SETTING_NAMES) {
-        this.sql.updateSetting.run(toStored(settings[name]), SETTING_KEYS[name]);
+        this.sql.updateSetting.run(toStored(name, settings), SETTING_KEYS[name]);
       }
       this.sql.clearCustomPalettes.run();
       CUSTOM_IDS.forEach((id, index) => {
@@ -273,13 +276,16 @@ export class SqliteRepository implements Repository {
 /** Custom palettes are stored in `palette` as 101 to 103, clear of the ready-made ones. */
 const CUSTOM_BASE = 101;
 
-/** The settings table holds whole numbers: 0 or 1 for a switch, a place in PALETTE_IDS or a custom one for the palette. */
-function toStored(value: Settings[SimpleSetting]): number {
-  if (typeof value !== 'string') return Number(value);
-  return isReadyMade(value) ? PALETTE_IDS.indexOf(value) : CUSTOM_BASE + CUSTOM_IDS.indexOf(value);
+/** The settings table holds whole numbers: 0 or 1 for a switch, and for a choice its place in the list. */
+function toStored(name: SimpleSetting, settings: Settings): number {
+  if (name === 'sessionSound' || name === 'breakSound') return SOUND_IDS.indexOf(settings[name]);
+  if (name !== 'palette') return Number(settings[name]);
+  const { palette } = settings;
+  return isReadyMade(palette) ? PALETTE_IDS.indexOf(palette) : CUSTOM_BASE + CUSTOM_IDS.indexOf(palette);
 }
 
 function fromStored(name: SimpleSetting, value: number): Settings[SimpleSetting] {
+  if (name === 'sessionSound' || name === 'breakSound') return SOUND_IDS[value] ?? DEFAULT_SETTINGS[name];
   if (name === 'palette') return PALETTE_IDS[value] ?? CUSTOM_IDS[value - CUSTOM_BASE] ?? DEFAULT_SETTINGS.palette;
   return typeof DEFAULT_SETTINGS[name] === 'boolean' ? value === 1 : value;
 }

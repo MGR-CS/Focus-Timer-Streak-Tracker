@@ -8,6 +8,7 @@ const snapshot = (timer: TimerState, breakRemainingMs: number | null = null): Ap
   today: day('2026-12-24', 0),
   streak: { currentStreak: 0, todayQualified: false, pending: null },
   breakRemainingMs,
+  breakPaused: false,
   cycle: { position: 1, total: 4 },
   pet: null,
   tasks: [],

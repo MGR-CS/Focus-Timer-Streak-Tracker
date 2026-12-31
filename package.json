@@ -1,7 +1,7 @@
 {
   "name": "focus-timer-streak-tracker",
   "productName": "Focus Timer",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Offline focus timer and streak tracker",
   "author": "Mark Gabrielle A. Rites",
   "private": true,

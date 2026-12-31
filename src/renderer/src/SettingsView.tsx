@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { SETTING_LIMITS } from '../../core/settings/settings.js';
-import type { CommandResult, PetView, Settings } from '../../core/types.js';
+import { type CommandResult, type PetView, type Settings, SOUND_IDS, type SoundId } from '../../core/types.js';
 import { AppearanceSettings, withNames } from './AppearanceSettings.js';
 import { GiveUpPet } from './GiveUpPet.js';
-import { playSound } from './playSound.js';
+import { Play } from './icons.js';
+import { playEnding, stopEnding } from './playSound.js';
 import { settingProblems } from './text.js';
 
 interface Props {
@@ -30,6 +31,7 @@ export function SettingsView({ settings, pet, run, onSaved, onPreview }: Props) 
 
   useEffect(() => onPreview(draft), [draft, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);
+  useEffect(() => stopEnding, []);
 
   const change = (part: Partial<Settings>): void => {
     setDraft({ ...draft, ...part });
@@ -68,6 +70,35 @@ export function SettingsView({ settings, pet, run, onSaved, onPreview }: Props) 
       <input type="checkbox" checked={draft[key]} onChange={(event) => change({ [key]: event.target.checked })} />
       <span>{label}</span>
     </label>
+  );
+
+  const ending = (key: 'sessionSound' | 'breakSound', label: string, what: 'session' | 'break'): ReactNode => (
+    <div className="ending">
+      <label>
+        <span>{label}</span>
+        <select
+          aria-label={`Sound when a ${what} ends`}
+          value={draft[key]}
+          disabled={!draft.soundEnds}
+          onChange={(event) => change({ [key]: event.target.value as SoundId })}
+        >
+          {SOUND_IDS.map((id) => (
+            <option key={id} value={id}>
+              {id.charAt(0).toUpperCase() + id.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        aria-label={`Play the ${what} sound`}
+        title="Play"
+        disabled={!draft.soundEnds}
+        onClick={() => playEnding(draft[key], what === 'session' ? 'sessionEnd' : 'breakEnd', draft.soundVolume)}
+      >
+        <Play />
+      </button>
+    </div>
   );
 
   return (
@@ -137,12 +168,11 @@ export function SettingsView({ settings, pet, run, onSaved, onPreview }: Props) 
             />
             <span className="quiet">{draft.soundVolume}</span>
           </label>
-          <button type="button" onClick={() => playSound('sessionEnd', draft.soundVolume)}>
-            Test sound
-          </button>
         </div>
         {settings.soundMuted && <p className="quiet">Sounds are muted. Unmute them with the speaker button at the top.</p>}
         {checkbox('soundEnds', 'When a session or break ends')}
+        {ending('sessionSound', 'Session ends', 'session')}
+        {ending('breakSound', 'Break ends', 'break')}
         {checkbox('soundAlmostUp', 'When one minute is left')}
         {checkbox('soundTicking', 'Ticking while I focus')}
         {checkbox('soundButtons', 'Pointing at and pressing buttons')}

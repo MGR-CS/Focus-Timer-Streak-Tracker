@@ -234,6 +234,11 @@ th { font-weight: 400; color: var(--quiet); text-align: left; }
 .settings .controls { margin-top: 0; }
 .settings .controls > p { flex-basis: auto; }
 .settings .volume { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.settings .ending { display: flex; align-items: center; gap: 0.4rem; }
+.settings .ending label { flex: 1; min-width: 0; }
+.settings .ending label > span { flex: 0 1 7rem; }
+.settings .ending select { flex: 1; }
+.settings .ending button { padding: 0.55rem 0.7rem; line-height: 0; }
 .settings .volume label { flex: 1 1 11rem; min-width: 0; }
 .settings input[type='range'] { flex: 1; min-width: 0; }
 .palettes span { min-width: 0; overflow-wrap: anywhere; }

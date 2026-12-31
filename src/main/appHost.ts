@@ -33,6 +33,8 @@ export class AppHost {
       abandon: () => run(() => controller.abandon()),
       acknowledge: () => run(() => controller.acknowledge()),
       skipBreak: () => run(() => controller.skipBreak()),
+      pauseBreak: () => run(() => controller.pauseBreak()),
+      resumeBreak: () => run(() => controller.resumeBreak()),
       getDays: () => log.loadDays(),
       getSessions: (date) => log.loadSessions(date),
       getSettings: () => controller.getSettings(),

@@ -45,6 +45,7 @@ const RELEASES = [
     },
   },
   { release: '0.4.0', version: 5, changed: { dailyGoalMinutes: 50, holiday: true } },
+  { release: '0.5.0', version: 6, changed: { dailyGoalMinutes: 50, soundVolume: 80, palette: 'retro' } },
 ];
 
 function copyOf(release: string): string {

@@ -68,6 +68,8 @@ export const settings = (over: Partial<Settings> = {}): Settings => ({
   soundTicking: false,
   soundButtons: false,
   overlayEnabled: true,
+  sessionSound: 'chime',
+  breakSound: 'chime',
   palette: 'midnight',
   plainFont: false,
   petVisible: true,

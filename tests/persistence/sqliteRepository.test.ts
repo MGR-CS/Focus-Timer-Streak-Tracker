@@ -35,6 +35,8 @@ test('every setting survives saving and loading', () => {
     soundTicking: true,
     soundButtons: true,
     overlayEnabled: false,
+    sessionSound: 'rooster',
+    breakSound: 'timer',
     palette: 'custom2',
     plainFont: true,
     petVisible: false,

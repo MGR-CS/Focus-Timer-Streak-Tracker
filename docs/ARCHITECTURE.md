@@ -73,6 +73,7 @@ A **cycle** is a run of sessions with a break between each, so the default is:
 - When a session completes and a break is due, **the break starts by itself** and
   can be skipped. The next focus session **waits for a click**, so focus time is
   never credited while nobody is there.
+- A break can be paused. It then waits for as long as needed, even while the computer sleeps.
 - Breaks add nothing to the daily total and are not logged.
 - Stopping a session, or starting one on a new day, begins a new cycle.
 - With breaks off, every session stands alone.
@@ -103,7 +104,7 @@ src/
     moments.ts                  what just happened: an ending, the last minute, a tick
   main/                         Electron main process
     persistence/
-      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes, 005 the dog, 006 tasks
+      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes, 005 the dog, 006 tasks, 007 ending sounds
       database.ts               open, PRAGMAs, migrate
       sqliteRepository.ts       implements Repository
     systemClock.ts              implements Clock
@@ -122,7 +123,8 @@ src/
     sprites/                    the dog's pictures
     moodPreview.ts              every mood, for `npm run dev` only
     text.ts, calendar.ts, goal.ts  wording, calendar and goal rules, without React
-    playSound.ts                the sounds, made on the spot
+    playSound.ts                the sounds
+    sounds/                     endings from Android, and their license
     TimeUp.tsx, overlay.tsx     the time's-up window
   shared/ipc.ts
 tests/                          one folder per area; support/ holds shared fakes
@@ -264,9 +266,16 @@ memory on Windows will differ.
 - **Moments.** `moments.ts` compares two snapshots and says what happened. The main
   process uses it to open the time's-up window and the main window uses it for sounds, so
   the two always agree.
-- **Sounds.** Two falling notes when a session ends, two rising when a break runs out, four
-  rising when the cycle ends, two alike with a minute left. Each kind has a switch;
-  ticking and button sounds start off. Skipping or sleeping through a break is silent.
+- **Sounds.** Each kind has a switch; ticking and button sounds start off. Skipping or sleeping
+  through a break is silent.
+  - The user picks what plays when a session ends and when a break does. Each choice lasts 4 to
+    5 seconds, and stops as soon as the user moves on, for example by skipping the break.
+  - The chime is made on the spot and played three times: two falling notes for a session, two
+    rising for a break, four rising for a cycle. The short sounds are made the same way.
+  - The other choices are files from the Android Open Source Project, under the Apache License
+    2.0. `sounds/LICENSE.txt` has the notice, and ships with the app. Sounds from Apple and
+    Microsoft may not be passed on, so do not add them.
+  - `SOUND_IDS` is stored by place, like the palettes: only add to the end, with a migration.
 - **The time's-up window** is an ordinary window of this app, not a Windows notification.
   It opens without taking the keyboard and closes when the timer moves on. It may not
   appear over some full-screen games.

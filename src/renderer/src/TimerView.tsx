@@ -14,7 +14,7 @@ interface Props {
 }
 
 export function TimerView({ snapshot, settings, run }: Props) {
-  const { timer, breakRemainingMs } = snapshot;
+  const { timer, breakRemainingMs, breakPaused } = snapshot;
   const { label, clockMs, detail, notice } = describeTimer(snapshot);
   const [length, setLength] = useState(String(settings.defaultSessionMinutes));
   /** Set while asking whether to stop; remembers whether to carry on if the answer is no. */
@@ -48,7 +48,7 @@ export function TimerView({ snapshot, settings, run }: Props) {
     setStopping(null);
   };
 
-  const mood = timer.status === 'PAUSED' ? ' paused' : breakRemainingMs !== null ? ' break' : '';
+  const mood = `${timer.status === 'PAUSED' || breakPaused ? ' paused' : ''}${breakRemainingMs !== null ? ' break' : ''}`;
 
   return (
     <>
@@ -127,9 +127,14 @@ export function TimerView({ snapshot, settings, run }: Props) {
               minutes
             </label>
             {breakRemainingMs !== null ? (
-              <button type="button" onClick={() => void run(api.skipBreak())}>
-                Skip break
-              </button>
+              <>
+                <button type="button" onClick={() => void run(breakPaused ? api.resumeBreak() : api.pauseBreak())}>
+                  {breakPaused ? 'Resume break' : 'Pause break'}
+                </button>
+                <button type="button" onClick={() => void run(api.skipBreak())}>
+                  Skip break
+                </button>
+              </>
             ) : (
               ended && (
                 <button type="button" onClick={() => void run(api.acknowledge())}>

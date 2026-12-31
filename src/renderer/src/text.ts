@@ -49,7 +49,7 @@ const PAUSE_NOTICE: Record<PauseReason, string | null> = {
   CRASH_RECOVERY: 'The app closed unexpectedly. This session was restored from its last save, at most 10 seconds behind.',
 };
 
-export function describeTimer({ timer, today, breakRemainingMs, cycle }: AppSnapshot): TimerText {
+export function describeTimer({ timer, today, breakRemainingMs, breakPaused, cycle }: AppSnapshot): TimerText {
   switch (timer.status) {
     case 'IDLE':
       return { label: 'Ready', clockMs: null, detail: '', notice: null };
@@ -67,7 +67,7 @@ export function describeTimer({ timer, today, breakRemainingMs, cycle }: AppSnap
     case 'COMPLETED': {
       const cycleDone = cycle.total > 1 && cycle.position === cycle.total;
       return {
-        label: breakRemainingMs === null ? 'Finished' : 'Break',
+        label: breakRemainingMs === null ? 'Finished' : breakPaused ? 'Break paused' : 'Break',
         clockMs: breakRemainingMs,
         detail: cycleDone ? 'That was the last session of this cycle.' : '',
         notice: null,
@@ -84,8 +84,10 @@ export function describeTimer({ timer, today, breakRemainingMs, cycle }: AppSnap
 }
 
 /** Wording of the time's-up window, for a finished session. */
-export function describeOverlay({ breakRemainingMs, cycle }: AppSnapshot): { title: string; detail: string } {
-  if (breakRemainingMs !== null) return { title: 'Session done', detail: `Break: ${formatClock(breakRemainingMs)} left` };
+export function describeOverlay({ breakRemainingMs, breakPaused, cycle }: AppSnapshot): { title: string; detail: string } {
+  if (breakRemainingMs !== null) {
+    return { title: 'Session done', detail: `${breakPaused ? 'Break paused' : 'Break'}: ${formatClock(breakRemainingMs)} left` };
+  }
   if (cycle.position < cycle.total) return { title: 'Break over', detail: 'Ready for the next session?' };
   return { title: 'Session done', detail: cycle.total > 1 ? 'That was the last one of this cycle.' : 'Well done.' };
 }

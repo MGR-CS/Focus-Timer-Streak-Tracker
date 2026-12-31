@@ -144,7 +144,8 @@ test('finishing a session starts a break, meets the goal and fills the log', asy
   const overlayOpens = app.waitForEvent('window');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.minimize());
   await expect.poll(() => state(page), { timeout: 10_000 }).toBe('Break');
-  expect(await page.evaluate('window.notes')).toBe(2);
+  // Two notes, played three times over so that it lasts.
+  expect(await page.evaluate('window.notes')).toBe(6);
   expect(await clock(page)).toMatch(/^(5:00|4:5\d)$/);
   await (await overlayOpens).close();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.restore());
@@ -220,6 +221,70 @@ test("closing the time's-up window leaves the break running, and closing the app
       .close();
   });
   await gone;
+});
+
+test('a break can be paused and resumed', async () => {
+  const folder = dataFolder();
+  seedSession(folder, 1_500);
+  const { page } = await open(folder);
+  await button(page, 'Resume').click();
+  await button(page, 'Pause break').click();
+  await page.getByText('Break paused', { exact: true }).waitFor();
+  const frozen = await clock(page);
+  await page.waitForTimeout(2_200);
+  expect(await clock(page)).toBe(frozen);
+  await button(page, 'Resume break').click();
+  await expect.poll(() => clock(page), { timeout: 4_000 }).not.toBe(frozen);
+  expect(await state(page)).toBe('Break');
+});
+
+/** Records the length of every sound file played, and what is cut off early. */
+const listen = (page: Page) =>
+  page.evaluate(`window.heard = []; window.peaks = []; window.stopped = 0;
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      heard.push(this.buffer.duration);
+      peaks.push(Math.min(...[0, 1, 2, 3].map((second) => this.buffer.getChannelData(0)
+        .subarray(second * this.buffer.sampleRate, (second + 1) * this.buffer.sampleRate).reduce((top, v) => Math.max(top, Math.abs(v)), 0))));
+      start.apply(this, when); };
+    AudioBufferSourceNode.prototype.stop = function (...when) { window.stopped++; stop.apply(this, when); };`);
+
+test('every ending sound can be tried, lasts 4 to 5 seconds, and is heard in every one of them', async () => {
+  const { page } = await open(dataFolder());
+  await button(page, 'Settings').click();
+  await listen(page);
+  const names = ['Timer', 'Helium', 'Carbon', 'Neon', 'Oxygen', 'Platinum', 'Beeps', 'Rooster'];
+  for (const [index, name] of names.entries()) {
+    await page.getByLabel('Sound when a session ends').selectOption(name);
+    await button(page, 'Play the session sound').click();
+    await expect.poll(() => page.evaluate('heard.length')).toBe(index + 1);
+  }
+  for (const seconds of (await page.evaluate('heard')) as number[]) {
+    expect(seconds).toBeGreaterThan(4);
+    expect(seconds).toBeLessThan(5.1);
+  }
+  for (const peak of (await page.evaluate('peaks')) as number[]) expect(peak).toBeGreaterThan(0.05);
+  expect(await page.evaluate('stopped')).toBe(names.length - 1); // each makes way for the next
+});
+
+test('the chosen sound plays when a session ends, and stops when the user moves on', async () => {
+  const folder = dataFolder();
+  seedSession(folder, 2_500);
+  const { page } = await open(folder);
+  await button(page, 'Settings').click();
+  await page.getByLabel('Sound when a session ends').selectOption('Rooster');
+  await page.getByLabel('Sound when a break ends').selectOption('Timer');
+  await button(page, 'Save settings').click();
+  await page.getByText('Settings saved.').waitFor();
+  await listen(page);
+  await button(page, 'Timer').click();
+  await button(page, 'Resume').click();
+  await expect.poll(() => page.evaluate('heard.length'), { timeout: 6_000 }).toBe(1);
+  expect(await page.evaluate('stopped')).toBe(0);
+  await button(page, 'Skip break').click();
+  await expect.poll(() => page.evaluate('stopped')).toBe(1);
+  await button(page, 'Settings').click();
+  expect(await page.getByLabel('Sound when a break ends').locator('option:checked').innerText()).toBe('Timer');
 });
 
 test('with the overlay turned off nothing opens, and muting is remembered', async () => {

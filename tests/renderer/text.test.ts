@@ -8,6 +8,7 @@ const snapshot = (timer: TimerState, over: Partial<AppSnapshot> = {}): AppSnapsh
   today: day('2026-12-24', 0),
   streak: { currentStreak: 0, todayQualified: false, pending: null },
   breakRemainingMs: null,
+  breakPaused: false,
   cycle: { position: 2, total: 4 },
   pet: null,
   tasks: [],
@@ -101,4 +102,11 @@ test('the time\'s-up window says what ended and what comes next', () => {
   expect(words({})).toEqual({ title: 'Break over', detail: 'Ready for the next session?' });
   expect(words({ cycle: { position: 4, total: 4 } }).detail).toBe('That was the last one of this cycle.');
   expect(words({ cycle: { position: 1, total: 1 } })).toEqual({ title: 'Session done', detail: 'Well done.' });
+});
+
+test('a paused break says so, on the page and in the time is up window', () => {
+  const finished: TimerState = { status: 'COMPLETED', session: session(), completedAt: at(0).utc };
+  const paused = snapshot(finished, { breakRemainingMs: 125_000, breakPaused: true });
+  expect(describeTimer(paused)).toMatchObject({ label: 'Break paused', clockMs: 125_000 });
+  expect(describeOverlay(paused).detail).toBe('Break paused: 2:05 left');
 });

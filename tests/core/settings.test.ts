@@ -20,6 +20,8 @@ test('the defaults are valid and match the agreed values', () => {
     soundTicking: false,
     soundButtons: false,
     overlayEnabled: true,
+    sessionSound: 'chime',
+    breakSound: 'chime',
     palette: 'midnight',
     plainFont: false,
     petVisible: true,
@@ -28,7 +30,7 @@ test('the defaults are valid and match the agreed values', () => {
   });
 });
 
-// Same limits as the CHECK in 005_pet.sql.
+// Same limits as the CHECK in 007_ending_sounds.sql.
 test.each<[keyof Settings, number, number]>([
   ['defaultSessionMinutes', 1, 600],
   ['breakCount', 1, 20],
@@ -74,6 +76,10 @@ describe('custom palettes', () => {
     expect(invalidSettings(settings({ customPalettes, palette: 'custom2' }))).toEqual([]);
     expect(invalidSettings(settings({ customPalettes, palette: 'custom1' }))).toEqual(['palette']);
   });
+});
+
+test('an unknown sound is not accepted', () => {
+  expect(invalidSettings(settings({ sessionSound: 'rooster', breakSound: 'horn' as Settings['breakSound'] }))).toEqual(['breakSound']);
 });
 
 test('an unknown palette is not accepted', () => {

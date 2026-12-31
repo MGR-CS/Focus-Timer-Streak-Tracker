@@ -15,6 +15,7 @@ const snapshot = (over: Partial<AppSnapshot>): AppSnapshot => ({
   today: day('2026-12-24', 0),
   streak: { currentStreak: 0, todayQualified: false, pending: null },
   breakRemainingMs: null,
+  breakPaused: false,
   cycle: { position: 1, total: 4 },
   pet: null,
   tasks: [],

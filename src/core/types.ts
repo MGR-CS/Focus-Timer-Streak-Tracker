@@ -100,12 +100,13 @@ export interface ActiveSessionRow {
 /* ---------- Breaks and cycles ---------- */
 
 /**
- * Break countdown. ON only while the timer is COMPLETED. In memory only; never
+ * Break countdown. OFF unless the timer is COMPLETED. In memory only; never
  * logged or credited, so time asleep simply counts as break time.
  */
 export type BreakState =
   | { readonly status: 'OFF' }
-  | { readonly status: 'ON'; readonly endsAtMonoMs: number };
+  | { readonly status: 'ON'; readonly endsAtMonoMs: number }
+  | { readonly status: 'PAUSED'; readonly remainingMs: number };
 
 export interface LastSession {
   readonly cycle: CycleSlot;
@@ -168,6 +169,10 @@ export type ComputeStreak = (
 
 /* ---------- Settings ---------- */
 
+/** In the order they are stored: only ever add to the end. The first is made by the app; the rest are files. */
+export const SOUND_IDS = ['chime', 'timer', 'helium', 'carbon', 'neon', 'oxygen', 'platinum', 'beeps', 'rooster'] as const;
+export type SoundId = (typeof SOUND_IDS)[number];
+
 /** In the order they are stored: only ever add to the end. */
 export const PALETTE_IDS = ['midnight', 'daylight', 'dark', 'blossom', 'retro', 'contrast'] as const;
 export type PaletteId = (typeof PALETTE_IDS)[number];
@@ -208,6 +213,9 @@ export interface Settings {
   readonly soundButtons: boolean;
   /** The time's-up window on top of other apps. */
   readonly overlayEnabled: boolean;
+  /** What plays when a session or cycle ends, and when a break does. */
+  readonly sessionSound: SoundId;
+  readonly breakSound: SoundId;
 
   readonly palette: PaletteId | CustomId;
   /** Null for one that has never been used. */
@@ -286,6 +294,7 @@ export interface AppSnapshot {
   readonly today: DayRecord;
   readonly streak: StreakResult;
   readonly breakRemainingMs: number | null;
+  readonly breakPaused: boolean;
   /** For "Session 2 of 4"; total is 1 when breaks are off. */
   readonly cycle: { readonly position: number; readonly total: number };
   /** Null until one is adopted. A dead one stays until the next is. */
