@@ -44,6 +44,7 @@ const RELEASES = [
       },
     },
   },
+  { release: '0.4.0', version: 5, changed: { dailyGoalMinutes: 50, holiday: true } },
 ];
 
 function copyOf(release: string): string {

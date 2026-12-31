@@ -99,10 +99,11 @@ src/
     theme/theme.ts              custom colours, and what follows from them
     theme/colour.ts             mixing and contrast
     pet/pet.ts                  how the dog is, worked out from the log
+    tasks/tasks.ts              the list as it stands today: shares, repeats, time spent
     moments.ts                  what just happened: an ending, the last minute, a tick
   main/                         Electron main process
     persistence/
-      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes, 005 the dog
+      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes, 005 the dog, 006 tasks
       database.ts               open, PRAGMAs, migrate
       sqliteRepository.ts       implements Repository
     systemClock.ts              implements Clock
@@ -114,6 +115,8 @@ src/
     App, TimerView, DayProgress, LogView, SettingsView, AppearanceSettings
     applyTheme.ts, styles.css   colours and font onto the page; the pixel look
     Room.tsx, roomBlocks.ts     the picture on the timer page
+    TodoView, TaskEditor        the to-do list
+    TaskPicker.tsx, taskText.ts the task on the timer page; its wording
     Pet.tsx, PetCorner.tsx      the dog and its ball; its name, adopting and renaming
     petLook.ts, play.ts         which picture and words; chasing the ball, without React
     sprites/                    the dog's pictures
@@ -294,9 +297,23 @@ memory on Windows will differ.
     begin on the day of the change, and never affect the streak.
   - A session left open on an earlier day may still save that day, so until it ends that
     day is not judged and the dog cannot die.
-  - There is one dog at a time. A new one can be adopted, and named, only after the last died.
+  - There is one dog at a time. A new one can be adopted, and named, only after the last died or was put up for adoption, which removes it for good.
 - **The ball** exists only during a break. While focusing the dog lies still, so that nothing
   moves on screen.
+- **Tasks.** Focus time goes to one current task at a time, or to none.
+  - The controller gives each bit of elapsed time to the current task as it passes, so
+    switching mid-session leaves each task its own. `task_times` holds this per session and
+    is saved in the same transaction as the session, so the two always agree after a crash.
+  - It counts whether the session was finished or stopped. The daily goal, the streak and the
+    dog follow only the sessions.
+  - Time only counts up, beside the assigned minutes: 2/5, and 7/5 once it goes over. Without
+    assigned minutes the second number is left out.
+  - Subtasks are one level deep. Their time is also their parent's. One without minutes of its
+    own takes an even share of what the others leave.
+  - A repeating task counts only today's time and tick, which is all that makes it start
+    afresh. Missed days leave nothing behind.
+  - Deleted tasks are only marked, so that the log can still name them. A finished task moves
+    to the Done list the next day.
 - **Isolation.** The page is sandboxed, has no Node access, and can load only its own
   files. Spell checking is off because Chromium would download dictionaries.
 - **Data** is in `focus-timer.db` in the app's data folder, on Windows

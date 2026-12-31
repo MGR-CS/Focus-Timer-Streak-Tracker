@@ -91,6 +91,7 @@ nav button[aria-current], nav button[aria-current]:hover:where(:not(:disabled)) 
   color: var(--ink);
   font-weight: var(--strong);
 }
+@media (max-width: 420px) { nav button { padding-inline: 0.45rem; } }
 nav .mute { align-self: center; margin-left: auto; padding: 0.5rem; line-height: 0; }
 nav button:focus-visible { outline-offset: -4px; }
 
@@ -123,6 +124,40 @@ main > section { flex: none; }
     linear-gradient(var(--focus-hi) 0 var(--px), var(--focus) var(--px));
 }
 .mark { position: absolute; top: 0; bottom: 0; width: var(--px); margin-left: calc(var(--px) / -2); background: var(--mark); }
+
+.working-on { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
+.working-on label { display: flex; flex: 1; align-items: center; gap: 0.4rem; min-width: 0; }
+.working-on label span, .task-time { flex: none; white-space: nowrap; }
+.working-on select { flex: 0 1 auto; padding-block: 0.1rem 0.15rem; text-overflow: ellipsis; }
+
+/* More time spent than assigned. Filled in, because a palette of few colours has none to spare for it. */
+.over { padding: 0 0.35rem 0.1rem; background: var(--alert); color: var(--page); }
+
+.todo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; padding: 1rem 1.1rem; }
+.todo ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; list-style: none; }
+.add { display: flex; align-items: center; gap: 0.4rem; }
+.subtask { margin-left: 1.6rem; }
+.task { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.2rem 0.5rem; background: var(--panel); }
+.task.current { box-shadow: inset var(--px) 0 var(--focus-hi); }
+.task .about { display: grid; flex: 1; min-width: 0; line-height: 1.15; }
+.task .name { overflow-wrap: anywhere; }
+.task.done .name { text-decoration: line-through 2px; }
+.task.done { color: var(--quiet); }
+.task small { font-size: 0.85rem; }
+.task .time { flex: none; }
+.task .work, .task .edit { flex: none; padding: 0.4rem 0.45rem; line-height: 0; }
+.task .work[aria-pressed='true'] { --frame: var(--ink); background: var(--ink); color: var(--page); }
+.task .work:disabled { visibility: hidden; }
+.task-editor, .task-editor form:first-child { grid-template-columns: minmax(0, 1fr); }
+.task-editor { display: grid; gap: 0.6rem; padding: 0.4rem 0.6rem 0.8rem; background: var(--panel); }
+.task-editor form:first-child { display: grid; gap: 0.4rem; }
+.task-editor label { display: flex; align-items: center; gap: 0.5rem; }
+.task-editor label > span:first-child:not(:last-child), .weekdays > span { flex: 0 0 5rem; }
+.weekdays { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.4rem; }
+.weekdays label { flex-direction: column; gap: 0; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+.buttons button { padding-inline: 0.6rem; }
+.done-toggle { display: inline-flex; align-items: center; gap: 0.5rem; }
 
 .day { display: grid; gap: 0.2rem; padding: 0.7rem 1.1rem; }
 .split { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
@@ -174,6 +209,7 @@ th { font-weight: 400; color: var(--quiet); text-align: left; }
 .log .shade-4, .log .shade-4:hover { background: var(--day-4); color: var(--day-4-ink); }
 .legend { display: flex; align-items: center; gap: 0.35rem; }
 .legend i { width: 18px; height: 18px; border: 2px solid var(--edge); }
+.sessions .with-tasks td { border-bottom: 0; }
 .sessions td, .sessions th { padding: 0.25rem 0.5rem 0.25rem 0; border-bottom: 2px dotted var(--edge); }
 
 .settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 1rem 1.1rem; }
@@ -207,9 +243,19 @@ th { font-weight: 400; color: var(--quiet); text-align: left; }
 .swatch i { width: 12px; height: 20px; }
 .swatch.unused { width: 60px; height: 20px; background: var(--field); }
 
+.popup { max-width: min(24rem, calc(100vw - 2.5rem)); padding: 1rem 1.1rem 1.1rem; border: var(--px) solid var(--edge); background: var(--panel); color: var(--ink); }
+.popup::backdrop { background: #000000a0; }
+.popup p { margin-top: 0.5rem; overflow-wrap: anywhere; }
+.popup h2 { overflow-wrap: anywhere; }
+.settings .popup .controls { margin-top: 0.9rem; }
+/* With a name in them, these can be long. */
+.give-up button { max-width: calc(100% - 2 * var(--px)); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
 /* The time's-up window has no title bar, so the whole of it can be dragged. */
 .overlay-page { overflow: hidden; -webkit-app-region: drag; user-select: none; }
 .overlay-page button { -webkit-app-region: no-drag; }
 .overlay { height: 100vh; border: var(--px) solid var(--edge); }
 .overlay canvas { position: absolute; right: 20px; bottom: 20px; }
+.overlay .tick { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+.overlay .tick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overlay h1 { font-size: 1.6rem; line-height: 1.3; }

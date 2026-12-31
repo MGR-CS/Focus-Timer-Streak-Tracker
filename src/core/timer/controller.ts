@@ -4,6 +4,7 @@ import type { Clock, Repository } from '../ports.js';
 import { invalidSettings, isWithinLimits } from '../settings/settings.js';
 import { computeStreak } from '../streak/computeStreak.js';
 import { toLogicalDate } from '../streak/logicalDate.js';
+import { movedOrder, NOT_THERE, taskProblem, viewTasks } from '../tasks/tasks.js';
 import {
   CHECKPOINT_INTERVAL_MS,
   type AppSnapshot,
@@ -16,6 +17,10 @@ import {
   type PetRecord,
   type PetView,
   type Settings,
+  type TaskDraft,
+  type TaskRecord,
+  type TaskTime,
+  type TaskView,
   type TimerEvent,
   type TimerState,
 } from '../types.js';
@@ -54,6 +59,14 @@ export class TimerController {
   private pet: PetRecord | null = null;
   /** The last answer from checkPet and what it was worked out from: it goes through every day of the pet's life. */
   private petCheck: { readonly from: readonly unknown[]; readonly view: PetView } | null = null;
+  private tasks: readonly TaskRecord[] = [];
+  private currentTask: number | null = null;
+  /** Time on tasks in every session but this one. */
+  private taskTimes: readonly TaskTime[] = [];
+  /** This session's time on each task, and how much of the session it covers. */
+  private sessionTaskTimes = new Map<number, number>();
+  private sharedOutMs = 0;
+
   /** `days` and the rest no longer match the database, or today has no goal snapshot yet. */
   private daysStale = true;
 
@@ -74,6 +87,10 @@ export class TimerController {
     const row = repository.loadActiveSession();
     this.timer = hydrate(row);
     this.unsaved = row?.status === 'RUNNING'; // now PAUSED here, still RUNNING on disk
+    if (row !== null) {
+      this.sessionTaskTimes = new Map(repository.loadSessionTaskTimes(row.session.id));
+      this.sharedOutMs = row.session.elapsedMs;
+    }
     this.sync();
   }
 
@@ -111,6 +128,8 @@ export class TimerController {
       return this.couldNotSave();
     }
     this.breakState = { status: 'OFF' };
+    this.sessionTaskTimes = new Map();
+    this.sharedOutMs = 0;
     this.adoptSaved(state);
     this.daysStale = true;
     return this.done();
@@ -130,7 +149,7 @@ export class TimerController {
     const result = transition(this.timer, { type: 'RESUME', at: this.clock.now() });
     if (!result.ok || result.state.status !== 'RUNNING') return this.notAllowed('resume');
     const { state } = result;
-    if (!this.attempt(() => this.repository.saveSession(state))) return this.couldNotSave();
+    if (!this.attempt(() => this.repository.saveSession(state, this.sessionTaskTimes))) return this.couldNotSave();
     this.adoptSaved(state);
     return this.done();
   }
@@ -175,17 +194,70 @@ export class TimerController {
     if (current !== null && current.health !== 'dead') return refuse(`${current.name} is still here.`);
     if (!isPetName(name)) return refuse(BAD_NAME);
     const pet = { name: name.trim(), adoptedOn: this.currentDate() };
-    return this.changePet(() => this.repository.adoptPet(pet));
+    return this.change(() => this.repository.adoptPet(pet));
   }
 
   renamePet(name: string): CommandResult {
     const current = this.checkedPet();
     if (current === null || current.health === 'dead') return refuse('There is no pet to rename.');
     if (!isPetName(name)) return refuse(BAD_NAME);
-    return this.changePet(() => this.repository.renamePet(name.trim()));
+    return this.change(() => this.repository.renamePet(name.trim()));
   }
 
-  private changePet(write: () => void): CommandResult {
+  addTask(draft: TaskDraft, parentId: number | null): CommandResult {
+    const problem = taskProblem(this.liveTasks(), draft, null, parentId);
+    if (problem !== null) return refuse(problem);
+    return this.change(() => this.repository.addTask(tidied(draft, parentId), parentId));
+  }
+
+  editTask(id: number, draft: TaskDraft): CommandResult {
+    const task = this.liveTasks().find((each) => each.id === id);
+    if (task === undefined) return refuse(NOT_THERE);
+    const problem = taskProblem(this.liveTasks(), draft, id, task.parentId);
+    if (problem !== null) return refuse(problem);
+    return this.change(() => this.repository.editTask(id, tidied(draft, task.parentId)));
+  }
+
+  /** Also puts back a task finished on an earlier day. */
+  setTaskDone(id: number, done: boolean): CommandResult {
+    this.tick(); // time up to this moment still belongs to the current task
+    return this.change(() => this.repository.setTaskDone(id, done ? this.currentDate() : null));
+  }
+
+  deleteTask(id: number): CommandResult {
+    this.tick();
+    return this.change(() => this.repository.deleteTask(id));
+  }
+
+  moveTask(id: number, by: 1 | -1): CommandResult {
+    const order = movedOrder(this.liveTasks(), id, by, this.today);
+    return order === null ? this.done() : this.change(() => this.repository.orderTasks(order));
+  }
+
+  selectTask(id: number | null): CommandResult {
+    this.tick();
+    if (id !== null && this.taskViews().find((task) => task.id === id)?.state !== 'open') {
+      return refuse('Only a task that is still to do today can be worked on.');
+    }
+    return this.change(() => this.repository.setCurrentTask(id));
+  }
+
+  private liveTasks(): readonly TaskRecord[] {
+    return this.tasks.filter((task) => !task.deleted);
+  }
+
+  private taskViews(): readonly TaskView[] {
+    return viewTasks(this.tasks, this.taskTimes, this.sessionTaskTimes, this.today);
+  }
+
+  /** It is gone for good. The window asks twice before calling this. */
+  giveUpPet(): CommandResult {
+    const current = this.checkedPet();
+    if (current === null || current.health === 'dead') return refuse('There is no pet to put up for adoption.');
+    return this.change(() => this.repository.giveUpPet());
+  }
+
+  private change(write: () => void): CommandResult {
     if (!this.attempt(write)) return this.couldNotSave();
     this.daysStale = true;
     return this.done();
@@ -224,6 +296,8 @@ export class TimerController {
           : null,
       cycle: { position, total: Math.max(position, settings.breaksEnabled ? settings.breakCount + 1 : 1) },
       pet: this.checkedPet(),
+      tasks: this.taskViews(),
+      currentTaskId: this.currentTask,
       saveError: this.saveError,
     };
   }
@@ -233,15 +307,27 @@ export class TimerController {
     const result = transition(this.timer, event);
     if (!result.ok) return false;
     this.timer = result.state;
+    this.shareOutTime();
 
     if (result.change === 'TRANSITION') {
       this.unsaved = result.state.status !== 'IDLE';
-      if (event.type !== 'ACKNOWLEDGE') this.onEnded(event.at.monoMs);
+      if (event.type === 'ACKNOWLEDGE') this.daysStale = true; // its time on tasks is now part of the past
+      else this.onEnded(event.at.monoMs);
     } else if (result.change === 'PROGRESS' && this.checkpointDue()) {
       this.unsaved = true;
     }
     this.sync();
     return true;
+  }
+
+  /** Gives the time since the last event to the current task, if there is one. */
+  private shareOutTime(): void {
+    if (this.timer.status === 'IDLE') return;
+    const { elapsedMs } = this.timer.session;
+    const added = elapsedMs - this.sharedOutMs;
+    this.sharedOutMs = elapsedMs;
+    if (this.currentTask === null || added <= 0) return;
+    this.sessionTaskTimes.set(this.currentTask, (this.sessionTaskTimes.get(this.currentTask) ?? 0) + added);
   }
 
   private onEnded(monoMs: number): void {
@@ -262,7 +348,7 @@ export class TimerController {
   /** Brings the database and the cached days up to date. Safe to call at any time. */
   private sync(): void {
     const { timer } = this;
-    if (this.unsaved && timer.status !== 'IDLE' && this.attempt(() => this.repository.saveSession(timer))) {
+    if (this.unsaved && timer.status !== 'IDLE' && this.attempt(() => this.repository.saveSession(timer, this.sessionTaskTimes))) {
       this.adoptSaved(timer);
       if (timer.status === 'COMPLETED' || timer.status === 'ABANDONED') this.daysStale = true;
     }
@@ -278,6 +364,12 @@ export class TimerController {
         this.days = this.repository.loadDays();
         this.daysOff = this.repository.loadDaysOff();
         this.pet = this.repository.loadPet();
+        const sessionId = this.timer.status === 'IDLE' ? null : this.timer.session.id;
+        this.taskTimes = this.repository.loadTaskTimes(today, sessionId);
+        this.tasks = this.repository.loadTasks(today);
+        const current = this.repository.loadCurrentTask();
+        this.currentTask = this.liveTasks().some((task) => task.id === current) ? current : null;
+        if (sessionId === null) this.sessionTaskTimes = new Map();
       });
       if (refreshed) this.daysStale = false;
     }
@@ -319,6 +411,12 @@ export class TimerController {
     return refuse(`Could not save: ${this.saveError ?? 'unknown error'}`);
   }
 }
+
+const tidied = ({ name, minutes, repeatDays }: TaskDraft, parentId: number | null): TaskDraft => ({
+  name: name.trim(),
+  minutes,
+  repeatDays: parentId === null ? repeatDays : 0,
+});
 
 const BAD_NAME = 'A name has 1 to 20 characters.';
 

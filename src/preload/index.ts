@@ -24,6 +24,14 @@ const api: FocusTimerApi = {
   saveSettings: (settings) => call('saveSettings', settings),
   adoptPet: (name) => call('adoptPet', name),
   renamePet: (name) => call('renamePet', name),
+  giveUpPet: () => call('giveUpPet'),
+  addTask: (draft, parentId) => call('addTask', draft, parentId),
+  editTask: (id, draft) => call('editTask', id, draft),
+  setTaskDone: (id, done) => call('setTaskDone', id, done),
+  deleteTask: (id) => call('deleteTask', id),
+  moveTask: (id, by) => call('moveTask', id, by),
+  selectTask: (id) => call('selectTask', id),
+  getDoneTasks: () => call('getDoneTasks'),
 };
 
 contextBridge.exposeInMainWorld('focusTimer', api);

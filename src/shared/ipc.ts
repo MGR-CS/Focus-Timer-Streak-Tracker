@@ -2,7 +2,7 @@
  * The only surface between the window and the main process. The window sends
  * intentions and draws snapshots; it never measures time or touches the database.
  */
-import type { AppSnapshot, CommandResult, DayRecord, LogicalDate, Settings, TimerState } from '../core/types.js';
+import type { AppSnapshot, CommandResult, DayRecord, LogicalDate, Settings, TaskDraft, TimerState } from '../core/types.js';
 
 export const SNAPSHOT_CHANNEL = 'focus-timer:snapshot';
 export const channel = (name: string): string => `focus-timer:call:${name}`;
@@ -16,6 +16,16 @@ export interface SessionLogEntry {
   readonly targetMs: number;
   readonly elapsedMs: number;
   readonly creditedMs: number;
+  /** What it was spent on, in the order first worked on. */
+  readonly tasks: readonly { readonly name: string; readonly ms: number }[];
+}
+
+/** A task finished on an earlier day. */
+export interface DoneTask {
+  readonly id: number;
+  readonly name: string;
+  readonly doneOn: LogicalDate;
+  readonly spentMs: number;
 }
 
 export interface FocusTimerApi {
@@ -40,4 +50,16 @@ export interface FocusTimerApi {
   /** When there is no pet, or the last one died. */
   adoptPet(name: string): Promise<CommandResult>;
   renamePet(name: string): Promise<CommandResult>;
+  /** Called only after the user confirms in the UI. */
+  giveUpPet(): Promise<CommandResult>;
+
+  addTask(draft: TaskDraft, parentId: number | null): Promise<CommandResult>;
+  editTask(id: number, draft: TaskDraft): Promise<CommandResult>;
+  setTaskDone(id: number, done: boolean): Promise<CommandResult>;
+  deleteTask(id: number): Promise<CommandResult>;
+  moveTask(id: number, by: 1 | -1): Promise<CommandResult>;
+  /** The task that focus time is counted for from now on, or none. */
+  selectTask(id: number | null): Promise<CommandResult>;
+  /** Finished before today, newest first. */
+  getDoneTasks(): Promise<readonly DoneTask[]>;
 }

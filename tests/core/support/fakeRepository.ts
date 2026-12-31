@@ -7,6 +7,9 @@ import type {
   LogicalDate,
   PetRecord,
   Settings,
+  TaskDraft,
+  TaskRecord,
+  TaskTime,
   TimerState,
 } from '../../../src/core/types.js';
 import type { Row, TestRepository } from './testRepository.js';
@@ -20,6 +23,11 @@ export class FakeRepository implements TestRepository {
   settings: Settings;
   private pet: PetRecord | null = null;
   private daysOff: DaysOff[] = [];
+  private tasks: TaskRecord[] = [];
+  private lastTaskId = 0;
+  private currentTask: number | null = null;
+  /** By session, then by task. */
+  private readonly taskTimes = new Map<string, ReadonlyMap<number, number>>();
   readonly failureMessage = 'disk full';
   failing = false;
   saves = 0;
@@ -85,7 +93,7 @@ export class FakeRepository implements TestRepository {
     this.rows.push(this.checked(state));
   }
 
-  saveSession(state: SavedState): void {
+  saveSession(state: SavedState, taskTimes: ReadonlyMap<number, number> = new Map()): void {
     this.write();
     this.saves++;
     const index = this.rows.findIndex((r) => r.session.id === state.session.id);
@@ -95,6 +103,70 @@ export class FakeRepository implements TestRepository {
     if (state.session.elapsedMs < old.session.elapsedMs) throw new Error('elapsed time fell');
     if (old.status === 'PAUSED' && state.status === 'COMPLETED') throw new Error('PAUSED cannot become COMPLETED');
     this.rows[index] = this.checked(state);
+    this.taskTimes.set(state.session.id, new Map(taskTimes));
+  }
+
+  loadTasks(today: LogicalDate): readonly TaskRecord[] {
+    const isLive = ({ repeatDays, doneOn }: TaskRecord) => repeatDays !== 0 || doneOn === null || doneOn >= today;
+    return this.tasks.filter((task) => isLive(this.tasks.find(({ id }) => id === task.parentId) ?? task));
+  }
+
+  loadCurrentTask(): number | null {
+    return this.currentTask;
+  }
+
+  setCurrentTask(id: number | null): void {
+    this.write();
+    this.currentTask = id;
+  }
+
+  addTask(draft: TaskDraft, parentId: number | null): void {
+    this.write();
+    this.tasks.push({ ...draft, id: ++this.lastTaskId, parentId, doneOn: null, deleted: false });
+  }
+
+  editTask(id: number, draft: TaskDraft): void {
+    this.write();
+    this.tasks = this.tasks.map((task) => (task.id === id ? { ...task, ...draft } : task));
+  }
+
+  setTaskDone(id: number, doneOn: LogicalDate | null): void {
+    this.write();
+    if (doneOn !== null) this.letGo(id);
+    this.tasks = this.tasks.map((task) => (task.id === id ? { ...task, doneOn } : task));
+  }
+
+  deleteTask(id: number): void {
+    this.write();
+    this.letGo(id);
+    // A deleted subtask stays, for its time.
+    this.tasks = this.tasks
+      .filter((task) => task.parentId !== id && (task.id !== id || task.parentId !== null))
+      .map((task) => (task.id === id ? { ...task, deleted: true } : task));
+  }
+
+  orderTasks(ids: readonly number[]): void {
+    this.write();
+    this.tasks.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  }
+
+  loadTaskTimes(today: LogicalDate, exceptSession: string | null): readonly TaskTime[] {
+    return this.tasks.map(({ id: taskId }) => {
+      const spent = this.rows
+        .filter(({ session }) => session.id !== exceptSession)
+        .map(({ session }) => [session.logicalDate, this.taskTimes.get(session.id)?.get(taskId) ?? 0] as const);
+      const sum = (rows: typeof spent) => rows.reduce((total, [, ms]) => total + ms, 0);
+      return { taskId, totalMs: sum(spent), todayMs: sum(spent.filter(([date]) => date === today)) };
+    });
+  }
+
+  loadSessionTaskTimes(sessionId: string): ReadonlyMap<number, number> {
+    return this.taskTimes.get(sessionId) ?? new Map();
+  }
+
+  private letGo(id: number): void {
+    const current = this.tasks.find((task) => task.id === this.currentTask);
+    if (current?.id === id || current?.parentId === id) this.currentTask = null;
   }
 
   ensureDay(date: LogicalDate, goalMinutes: number): void {
@@ -131,6 +203,11 @@ export class FakeRepository implements TestRepository {
   renamePet(name: string): void {
     this.write();
     this.pet = { ...this.pet!, name };
+  }
+
+  giveUpPet(): void {
+    this.write();
+    this.pet = null;
   }
 
   loadDaysOff(): readonly DaysOff[] {

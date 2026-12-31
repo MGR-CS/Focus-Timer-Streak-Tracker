@@ -17,6 +17,8 @@ const snapshot = (over: Partial<AppSnapshot>): AppSnapshot => ({
   breakRemainingMs: null,
   cycle: { position: 1, total: 4 },
   pet: null,
+  tasks: [],
+  currentTaskId: null,
   saveError: null,
   ...over,
 });

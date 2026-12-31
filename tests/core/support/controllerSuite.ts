@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { TimerController } from '../../../src/core/timer/controller.js';
-import type { AppSnapshot, CommandResult, Settings } from '../../../src/core/types.js';
+import type { AppSnapshot, CommandResult, Settings, TaskDraft } from '../../../src/core/types.js';
 import { minutes, settings } from './builders.js';
 import { FakeClock } from './fakeClock.js';
 import type { TestRepository } from './testRepository.js';
@@ -532,6 +532,35 @@ export function describeController(createRepository: (settings: Partial<Settings
       expect(app.snapshot.pet?.health).toBe('sad');
     });
 
+    test('can be put up for adoption, after which it is gone for good and another can be adopted', () => {
+      const app = setup();
+      expect(app.controller.giveUpPet().ok).toBe(false);
+      ok(app.controller.adoptPet('Mochi'));
+      expect(ok(app.controller.giveUpPet()).pet).toBeNull();
+      app.crashAndReopen(1_000);
+      expect(app.snapshot.pet).toBeNull();
+      expect(ok(app.controller.adoptPet('Kiko')).pet?.name).toBe('Kiko');
+    });
+
+    test('giving one up does not bring back the tombstone of the one before', () => {
+      const app = setup();
+      ok(app.controller.adoptPet('Mochi'));
+      app.clock.setWall('2026-12-28T09:00:00');
+      app.run(1_000);
+      expect(app.snapshot.pet?.health).toBe('dead');
+      expect(app.controller.giveUpPet().ok).toBe(false);
+      ok(app.controller.adoptPet('Kiko'));
+      expect(ok(app.controller.giveUpPet()).pet).toBeNull();
+    });
+
+    test('stays if giving it up cannot be saved', () => {
+      const app = setup();
+      ok(app.controller.adoptPet('Mochi'));
+      app.repository.failing = true;
+      expect(app.controller.giveUpPet().ok).toBe(false);
+      expect(app.snapshot.pet?.name).toBe('Mochi');
+    });
+
     test('is not adopted or renamed unless it is saved', () => {
       const app = setup();
       app.repository.failing = true;
@@ -542,6 +571,203 @@ export function describeController(createRepository: (settings: Partial<Settings
       app.repository.failing = true;
       expect(app.controller.renamePet('Max').ok).toBe(false);
       expect(app.snapshot.pet?.name).toBe('Mochi');
+    });
+  });
+
+  describe('tasks', () => {
+    const add = (app: ReturnType<typeof setup>, name: string, over: Partial<TaskDraft> = {}, parentId: number | null = null) => {
+      const { tasks } = ok(app.controller.addTask({ name, minutes: null, repeatDays: 0, ...over }, parentId));
+      return tasks.find((task) => task.name === name.trim())!.id;
+    };
+    const spent = (app: ReturnType<typeof setup>, id: number) => app.snapshot.tasks.find((task) => task.id === id)?.spentMs;
+
+    test('time is counted for the chosen task only while a session runs', () => {
+      const app = setup();
+      const stats = add(app, ' Stats ', { minutes: 60 });
+      ok(app.controller.selectTask(stats));
+      app.run(minutes(1));
+      expect(spent(app, stats)).toBe(0);
+      ok(app.controller.start(25));
+      app.run(minutes(2));
+      ok(app.controller.pause());
+      app.run(minutes(5));
+      ok(app.controller.resume());
+      app.run(minutes(23));
+      expect(app.status).toBe('COMPLETED');
+      app.run(minutes(5)); // the break
+      expect(spent(app, stats)).toBe(minutes(25));
+      expect(app.snapshot.currentTaskId).toBe(stats);
+    });
+
+    test('switching mid-session leaves each task its own time, to the moment', () => {
+      const app = setup();
+      const [stats, reading] = [add(app, 'Stats'), add(app, 'Reading')];
+      ok(app.controller.selectTask(stats));
+      ok(app.controller.start(25));
+      app.run(minutes(10));
+      app.clock.advance(600); // between two ticks
+      ok(app.controller.selectTask(reading));
+      app.run(minutes(15));
+      expect(app.status).toBe('COMPLETED');
+      expect([spent(app, stats), spent(app, reading)]).toEqual([600_600, minutes(25) - 600_600]);
+    });
+
+    test('time without a task belongs to none, and going back to one adds to it', () => {
+      const app = setup();
+      const stats = add(app, 'Stats');
+      ok(app.controller.start(25));
+      app.run(minutes(5));
+      ok(app.controller.selectTask(stats));
+      app.run(minutes(5));
+      ok(app.controller.selectTask(null));
+      app.run(minutes(5));
+      ok(app.controller.selectTask(stats));
+      app.run(minutes(5));
+      expect(spent(app, stats)).toBe(minutes(10));
+    });
+
+    test('a stopped session keeps its time on the task, whatever counts toward the day', () => {
+      const app = setup();
+      const stats = add(app, 'Stats');
+      ok(app.controller.selectTask(stats));
+      ok(app.controller.start(25));
+      app.run(minutes(10));
+      ok(app.controller.abandon());
+      ok(app.controller.acknowledge());
+      expect(spent(app, stats)).toBe(minutes(10));
+      expect(app.snapshot.today.creditedMs).toBe(0);
+      ok(app.controller.start(25));
+      app.run(minutes(1));
+      expect(spent(app, stats)).toBe(minutes(11));
+      app.crashAndReopen(1_000);
+      expect(spent(app, stats)! / 60_000).toBeCloseTo(11, 0);
+    });
+
+    test('after a crash the time of the tasks still matches the session', () => {
+      const app = setup();
+      const [stats, reading] = [add(app, 'Stats'), add(app, 'Reading')];
+      ok(app.controller.selectTask(stats));
+      ok(app.controller.start(25));
+      app.run(63_000);
+      ok(app.controller.selectTask(reading));
+      app.run(64_000);
+      app.crashAndReopen(60_000);
+      expect(app.snapshot.currentTaskId).toBe(reading);
+      expect(spent(app, stats)! + spent(app, reading)!).toBe(app.elapsed);
+      expect(app.elapsed).toBeGreaterThan(117_000);
+      ok(app.controller.resume());
+      app.run(10_000);
+      expect(spent(app, stats)! + spent(app, reading)!).toBe(app.elapsed);
+    });
+
+    test('time asleep is not counted for a task either', () => {
+      const app = setup();
+      const stats = add(app, 'Stats');
+      ok(app.controller.selectTask(stats));
+      ok(app.controller.start(25));
+      app.run(10_000);
+      app.clock.advance(minutes(30));
+      app.controller.tick();
+      expect(app.status).toBe('PAUSED');
+      expect(spent(app, stats)).toBe(10_000);
+    });
+
+    test('ticking off the current task stops its time but not the session', () => {
+      const app = setup();
+      const stats = add(app, 'Stats');
+      ok(app.controller.selectTask(stats));
+      ok(app.controller.start(25));
+      app.run(minutes(1));
+      ok(app.controller.setTaskDone(stats, true));
+      app.run(minutes(1));
+      expect(app.snapshot).toMatchObject({ currentTaskId: null, timer: { status: 'RUNNING' } });
+      expect(spent(app, stats)).toBe(minutes(1));
+      expect(app.controller.selectTask(stats).ok).toBe(false);
+      ok(app.controller.setTaskDone(stats, false));
+      ok(app.controller.selectTask(stats));
+    });
+
+    test('ticking off or deleting a parent also lets go of its current subtask', () => {
+      for (const act of ['setTaskDone', 'deleteTask'] as const) {
+        const app = setup();
+        const essay = add(app, 'Essay', { minutes: 60 });
+        const outline = add(app, 'Outline', {}, essay);
+        ok(app.controller.selectTask(outline));
+        ok(act === 'deleteTask' ? app.controller.deleteTask(essay) : app.controller.setTaskDone(essay, true));
+        expect(app.snapshot.currentTaskId).toBeNull();
+        expect(app.controller.selectTask(outline).ok).toBe(false);
+      }
+    });
+
+    test('a parent keeps the time of a deleted subtask, whose share goes to the others', () => {
+      const app = setup();
+      const essay = add(app, 'Essay', { minutes: 60 });
+      const [outline, write] = [add(app, 'Outline', {}, essay), add(app, 'Write', {}, essay)];
+      ok(app.controller.selectTask(outline));
+      ok(app.controller.start(25));
+      app.run(minutes(10));
+      ok(app.controller.deleteTask(outline));
+      const check = () => {
+        expect(app.snapshot.tasks.map((task) => task.id)).toEqual([essay, write]);
+        expect(spent(app, essay)).toBe(minutes(10));
+        expect(app.snapshot.tasks[1]!.assignedMinutes).toBe(60);
+      };
+      check();
+      ok(app.controller.abandon());
+      ok(app.controller.acknowledge());
+      check();
+      expect(app.controller.editTask(outline, { name: 'Outline', minutes: null, repeatDays: 0 }).ok).toBe(false);
+      ok(app.controller.editTask(essay, { name: 'Essay', minutes: 1, repeatDays: 0 }));
+    });
+
+    test('a ticked task leaves the list the next day; an open one stays; a repeating one starts afresh', () => {
+      const app = setup();
+      const [once, open, daily] = [add(app, 'Once'), add(app, 'Open'), add(app, 'Daily', { minutes: 30, repeatDays: 127 })];
+      ok(app.controller.selectTask(daily));
+      ok(app.controller.start(25));
+      app.run(minutes(25));
+      ok(app.controller.setTaskDone(once, true));
+      ok(app.controller.setTaskDone(daily, true));
+      expect(app.snapshot.tasks.map((task) => [task.id, task.state])).toEqual([[once, 'done'], [open, 'open'], [daily, 'done']]);
+      ok(app.controller.acknowledge());
+      app.clock.setWall('2026-12-25T09:00:00');
+      app.run(1_000);
+      expect(app.snapshot.tasks.map((task) => [task.id, task.state, task.spentMs])).toEqual([[open, 'open', 0], [daily, 'open', 0]]);
+    });
+
+    test('tasks can be edited, moved and deleted, and problems are explained', () => {
+      const app = setup();
+      const [a, b] = [add(app, 'A', { minutes: 20 }), add(app, 'B')];
+      expect(app.controller.addTask({ name: '', minutes: null, repeatDays: 0 }, null).ok).toBe(false);
+      expect(app.controller.addTask({ name: 'C', minutes: 21, repeatDays: 0 }, a)).toEqual({
+        ok: false,
+        message: 'The subtasks need more than the 20 min of A.',
+      });
+      ok(app.controller.editTask(b, { name: ' Bee ', minutes: 5, repeatDays: 3 }));
+      ok(app.controller.moveTask(a, -1)); // already first: nothing happens
+      expect(app.snapshot.tasks.map((task) => task.name)).toEqual(['A', 'Bee']);
+      ok(app.controller.editTask(b, { name: 'Bee', minutes: 5, repeatDays: 0 }));
+      ok(app.controller.moveTask(b, -1));
+      ok(app.controller.deleteTask(a));
+      app.crashAndReopen(1_000);
+      expect(app.snapshot.tasks).toMatchObject([{ id: b, name: 'Bee', minutes: 5, repeatDays: 0 }]);
+      expect(app.controller.editTask(a, { name: 'A', minutes: null, repeatDays: 0 }).ok).toBe(false);
+    });
+
+    test('while nothing can be saved, time on the task is kept and saved later', () => {
+      const app = setup();
+      const stats = add(app, 'Stats');
+      ok(app.controller.selectTask(stats));
+      ok(app.controller.start(1));
+      app.repository.failing = true;
+      app.run(minutes(1));
+      expect(spent(app, stats)).toBe(minutes(1));
+      expect(app.controller.selectTask(null).ok).toBe(false);
+      expect(app.snapshot.currentTaskId).toBe(stats);
+      app.repository.failing = false;
+      app.run(1_000);
+      app.crashAndReopen(1_000);
+      expect(spent(app, stats)).toBe(minutes(1));
     });
   });
 }

@@ -10,6 +10,8 @@ const snapshot = (timer: TimerState, over: Partial<AppSnapshot> = {}): AppSnapsh
   breakRemainingMs: null,
   cycle: { position: 2, total: 4 },
   pet: null,
+  tasks: [],
+  currentTaskId: null,
   saveError: null,
   ...over,
 });

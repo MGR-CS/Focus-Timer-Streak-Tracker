@@ -242,6 +242,43 @@ export interface PetView extends PetRecord {
   readonly diedOn: LogicalDate | null;
 }
 
+/* ---------- Tasks ---------- */
+
+/** What the user decides about a task. */
+export interface TaskDraft {
+  readonly name: string;
+  /** Assigned time. Null counts up only or, for a subtask, takes a share of its parent's. */
+  readonly minutes: number | null;
+  /** Days of the week it comes back on: bit 0 is Sunday, 0 is never. A subtask follows its parent. */
+  readonly repeatDays: number;
+}
+
+export interface TaskRecord extends TaskDraft {
+  readonly id: number;
+  /** Null for a task that is not a subtask. There is only one level. */
+  readonly parentId: number | null;
+  /** When it was last ticked off. For a repeating task that holds for that day only. */
+  readonly doneOn: LogicalDate | null;
+  /** Only a subtask can be: its time still belongs to its parent. */
+  readonly deleted: boolean;
+}
+
+/** Time spent on a task itself, without its subtasks. */
+export interface TaskTime {
+  readonly taskId: number;
+  readonly totalMs: number;
+  readonly todayMs: number;
+}
+
+export interface TaskView extends Omit<TaskRecord, 'doneOn' | 'deleted'> {
+  /** With a subtask's share worked out. */
+  readonly assignedMinutes: number | null;
+  /** 'later' is a repeating task on a day it does not come back on. */
+  readonly state: 'open' | 'done' | 'later';
+  /** With its subtasks. Today's only, if it repeats. */
+  readonly spentMs: number;
+}
+
 /* ---------- What the app shows ---------- */
 
 export interface AppSnapshot {
@@ -253,6 +290,10 @@ export interface AppSnapshot {
   readonly cycle: { readonly position: number; readonly total: number };
   /** Null until one is adopted. A dead one stays until the next is. */
   readonly pet: PetView | null;
+  /** Each parent followed by its subtasks. Without tasks finished on earlier days. */
+  readonly tasks: readonly TaskView[];
+  /** The one that focus time is counted for. */
+  readonly currentTaskId: number | null;
   /** Why the latest save failed, or null. It is retried on every tick. */
   readonly saveError: string | null;
 }

@@ -5,17 +5,23 @@ import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
 import { applyTheme } from './applyTheme.js';
 import { PetPortrait } from './Pet.js';
 import { petText, poseOf } from './petLook.js';
+import { fullName } from './taskText.js';
 import { describeOverlay } from './text.js';
 
 /** The time's-up window. The main process opens it, and closes it when the timer moves on. */
 export function TimeUp() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  /** What was worked on when this opened. Ticking it off lets go of it, so it is remembered here. */
+  const [taskId, setTaskId] = useState<number | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = window.focusTimer.onSnapshot(setSnapshot);
-    void window.focusTimer.getSnapshot().then((first) => setSnapshot((current) => current ?? first));
+    void window.focusTimer.getSnapshot().then((first) => {
+      setTaskId(first.currentTaskId);
+      setSnapshot((current) => current ?? first);
+    });
     void window.focusTimer.getSettings().then((saved) => {
       applyTheme(saved);
       setSettings(saved);
@@ -24,7 +30,8 @@ export function TimeUp() {
   }, []);
 
   if (settings === null || snapshot?.timer.status !== 'COMPLETED') return null;
-  const { timer, breakRemainingMs, pet } = snapshot;
+  const { timer, breakRemainingMs, pet, tasks } = snapshot;
+  const task = tasks.find((each) => each.id === taskId);
   const { title, detail } = describeOverlay(snapshot);
 
   const run = async (command: Promise<CommandResult>): Promise<void> => {
@@ -38,6 +45,16 @@ export function TimeUp() {
         <h1>{title}</h1>
       </div>
       <p>{refusal ?? detail}</p>
+      {task !== undefined && (
+        <label className="tick">
+          <input
+            type="checkbox"
+            checked={task.state === 'done'}
+            onChange={(event) => void run(window.focusTimer.setTaskDone(task.id, event.target.checked))}
+          />
+          <span>{fullName(task, tasks)}</span>
+        </label>
+      )}
       <div className="controls">
         {breakRemainingMs === null ? (
           <button

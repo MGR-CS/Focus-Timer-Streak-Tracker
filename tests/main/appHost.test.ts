@@ -17,7 +17,7 @@ beforeEach(() => {
   published = [];
   let ids = 0;
   const controller = new TimerController({ clock, repository, newId: () => `id-${++ids}` });
-  host = new AppHost(controller, { loadDays: () => repository.loadDays(), loadSessions: () => [] }, (snapshot) =>
+  host = new AppHost(controller, { loadDays: () => repository.loadDays(), loadSessions: () => [], loadDoneTasks: () => [] }, (snapshot) =>
     published.push(snapshot),
   );
 });

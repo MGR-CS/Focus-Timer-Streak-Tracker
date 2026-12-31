@@ -84,8 +84,8 @@ export class SqliteTestRepository implements TestRepository {
       .run(id, logicalDate, id, ms, ms, ms, stamp, stamp, stamp);
   }
 
-  saveSession(state: Exclude<TimerState, { status: 'IDLE' }>): void {
-    this.real.saveSession(state);
+  saveSession(state: Exclude<TimerState, { status: 'IDLE' }>, taskTimes?: ReadonlyMap<number, number>): void {
+    this.real.saveSession(state, taskTimes);
     this.saves++;
   }
 
@@ -95,9 +95,20 @@ export class SqliteTestRepository implements TestRepository {
   ensureDay: TestRepository['ensureDay'] = (date, goal) => this.real.ensureDay(date, goal);
   loadSettings = (): Settings => this.real.loadSettings();
   saveSettings: TestRepository['saveSettings'] = (settings, today) => this.real.saveSettings(settings, today);
+  loadTasks: TestRepository['loadTasks'] = (...args) => this.real.loadTasks(...args);
+  loadCurrentTask: TestRepository['loadCurrentTask'] = (...args) => this.real.loadCurrentTask(...args);
+  setCurrentTask: TestRepository['setCurrentTask'] = (...args) => this.real.setCurrentTask(...args);
+  addTask: TestRepository['addTask'] = (...args) => this.real.addTask(...args);
+  editTask: TestRepository['editTask'] = (...args) => this.real.editTask(...args);
+  setTaskDone: TestRepository['setTaskDone'] = (...args) => this.real.setTaskDone(...args);
+  deleteTask: TestRepository['deleteTask'] = (...args) => this.real.deleteTask(...args);
+  orderTasks: TestRepository['orderTasks'] = (...args) => this.real.orderTasks(...args);
+  loadTaskTimes: TestRepository['loadTaskTimes'] = (...args) => this.real.loadTaskTimes(...args);
+  loadSessionTaskTimes: TestRepository['loadSessionTaskTimes'] = (...args) => this.real.loadSessionTaskTimes(...args);
   loadPet: TestRepository['loadPet'] = () => this.real.loadPet();
   adoptPet: TestRepository['adoptPet'] = (pet) => this.real.adoptPet(pet);
   renamePet: TestRepository['renamePet'] = (name) => this.real.renamePet(name);
+  giveUpPet: TestRepository['giveUpPet'] = () => this.real.giveUpPet();
   loadDaysOff: TestRepository['loadDaysOff'] = () => this.real.loadDaysOff();
   loadDays = (): ReturnType<TestRepository['loadDays']> => this.real.loadDays();
 }

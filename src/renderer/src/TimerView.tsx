@@ -4,6 +4,7 @@ import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
 import { DayProgress } from './DayProgress.js';
 import { ProgressBar } from './ProgressBar.js';
 import { Room } from './Room.js';
+import { TaskPicker } from './TaskPicker.js';
 import { describeTimer, formatClock, formatDuration } from './text.js';
 
 interface Props {
@@ -65,6 +66,8 @@ export function TimerView({ snapshot, settings, run }: Props) {
         />
         {detail !== '' && <p className="detail">{detail}</p>}
         {notice !== null && <p className="notice">{notice}</p>}
+
+        <TaskPicker snapshot={snapshot} run={run} />
 
         {active && stopping !== null ? (
           <div className="controls" role="group" aria-label="Confirm stop">

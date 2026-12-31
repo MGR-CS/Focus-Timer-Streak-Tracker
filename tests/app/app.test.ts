@@ -360,6 +360,36 @@ test('a dog can be adopted, named and renamed, and stays after a restart', async
   expect(await button(page, 'Adopt a dog').count()).toBe(0);
 });
 
+test('a dog is put up for adoption only after a second yes', async () => {
+  const folder = dataFolder();
+  seedPet(folder, 0);
+  const { page } = await open(folder);
+  const giveUp = button(page, 'Put Mochi up for adoption');
+  const popup = page.getByRole('dialog', { name: 'Put Mochi up for adoption?' });
+  await button(page, 'Settings').click();
+
+  await giveUp.click();
+  await popup.getByText('You will not see Mochi again.').waitFor();
+  // The safe answer has the focus, so pressing Enter by habit does no harm.
+  expect(await page.evaluate('document.activeElement.textContent')).toBe('Keep Mochi');
+  await page.keyboard.press('Enter');
+  await popup.waitFor({ state: 'hidden' });
+  await giveUp.click();
+  await page.keyboard.press('Escape');
+  await popup.waitFor({ state: 'hidden' });
+  await button(page, 'Timer').click();
+  await dog(page).waitFor();
+
+  await button(page, 'Settings').click();
+  await giveUp.click();
+  await popup.getByRole('button', { name: 'Say goodbye' }).click();
+  await popup.waitFor({ state: 'hidden' });
+  await expect.poll(() => giveUp.count()).toBe(0);
+  await button(page, 'Timer').click();
+  expect(await dog(page).count()).toBe(0);
+  await button(page, 'Adopt a dog').waitFor();
+});
+
 test('missed days show on the dog, and after three a new one can be adopted and named', async () => {
   for (const [daysAgo, look] of [[2, 'Mochi is sad'], [3, 'Mochi is sick']] as const) {
     const folder = dataFolder();
@@ -395,7 +425,13 @@ test('the ball is there only during a break, can be moved, and the dog also show
   await dog(overlay).waitFor();
   await expect.poll(() => painted(overlay)).toBeGreaterThan(200);
 
-  const from = (await ball.boundingBox())!;
+  // Once it lies still: it drops in, and the dog may push it.
+  let from = (await ball.boundingBox())!;
+  for (let before = ''; before !== JSON.stringify(from); ) {
+    before = JSON.stringify(from);
+    await page.waitForTimeout(300);
+    from = (await ball.boundingBox())!;
+  }
   const room = (await page.locator('.room').boundingBox())!;
   await page.mouse.move(from.x + 10, from.y + 10);
   await page.mouse.down();
@@ -410,6 +446,121 @@ test('the ball is there only during a break, can be moved, and the dog also show
 
   await button(page, 'Skip break').click();
   await expect.poll(() => ball.count()).toBe(0);
+});
+
+const addTask = async (page: Page, name: string, minutes = ''): Promise<void> => {
+  await page.getByLabel('New task', { exact: true }).fill(name);
+  await page.getByLabel('Minutes for the new task').fill(minutes);
+  await button(page, 'Add').click();
+  await page.getByText(name, { exact: true }).waitFor();
+};
+const taskRow = (page: Page, name: string) => page.locator('.task', { has: page.getByText(name, { exact: true }) });
+
+test('tasks: subtasks share the time, edits are kept, and problems are explained', async () => {
+  const folder = dataFolder();
+  const first = await open(folder);
+  const { page } = first;
+  await button(page, 'To-do').click();
+  await page.getByText('No tasks yet').waitFor();
+  await addTask(page, 'Essay', '60');
+  await button(page, 'Edit Essay').click();
+  for (const name of ['Outline', 'Write']) {
+    await page.getByLabel('New subtask').fill(name);
+    await button(page, 'Add subtask').click();
+    await page.getByText(name, { exact: true }).waitFor();
+  }
+  await button(page, 'Close').click();
+  expect(await taskRow(page, 'Outline').innerText()).toContain('0/30 min');
+
+  await button(page, 'Edit Outline').click();
+  await page.getByLabel('Minutes', { exact: true }).fill('70');
+  await button(page, 'Save').click();
+  await page.getByText('The subtasks need more than the 60 min of Essay.').waitFor();
+  await page.getByLabel('Minutes', { exact: true }).fill('20');
+  await button(page, 'Save').click();
+  await expect.poll(() => taskRow(page, 'Write').innerText()).toContain('0/40 min');
+
+  await addTask(page, 'Stretch', '10');
+  await button(page, 'Edit Stretch').click();
+  for (const day of ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) await page.getByLabel(day).check();
+  await button(page, 'Save').click();
+  await expect.poll(() => taskRow(page, 'Stretch').innerText()).toContain('Every day');
+  await button(page, 'Edit Stretch').click();
+  await button(page, 'Move up').click();
+  await button(page, 'Close').click();
+  await first.app.close();
+
+  const again = (await open(folder)).page;
+  await button(again, 'To-do').click();
+  await again.getByText('Stretch').waitFor();
+  expect(await again.locator('.task .name').allInnerTexts()).toEqual(['Stretch', 'Essay', 'Outline', 'Write']);
+  await button(again, 'Edit Essay').click();
+  await button(again, 'Delete').click();
+  await button(again, 'Delete for good').click();
+  await expect.poll(() => again.locator('.task .name').allInnerTexts()).toEqual(['Stretch']);
+});
+
+test('the chosen task counts up toward its limit; switching keeps both times, in the log too', async () => {
+  const { page } = await open(dataFolder());
+  await button(page, 'To-do').click();
+  await addTask(page, 'Stats', '1');
+  await addTask(page, 'Reading');
+  await button(page, 'Work on Stats').click();
+  await button(page, 'Timer').click();
+  const picker = page.getByLabel('Working on');
+  const left = page.locator('.task-time');
+  expect(await picker.locator('option:checked').innerText()).toBe('Stats');
+  expect(await left.innerText()).toBe('0:00 / 1:00');
+  await button(page, 'Start session').click();
+  await expect.poll(() => left.innerText(), { timeout: 6_000 }).toBe('0:03 / 1:00');
+  await picker.selectOption('Reading');
+  await expect.poll(() => left.innerText(), { timeout: 6_000 }).toBe('0:02');
+  await picker.selectOption('Stats');
+  await expect.poll(() => left.innerText()).toMatch(/^0:0\d \/ 1:00$/);
+  await picker.selectOption('No task');
+  await expect.poll(() => left.count()).toBe(0);
+  await button(page, 'Stop').click();
+  await button(page, 'Stop session').click();
+  await button(page, 'Log').click();
+  await page.getByText(/^Stats \d s, Reading \d s$/).waitFor();
+});
+
+test("going over the limit stands out, and the time's-up window can tick the task off", async () => {
+  const folder = dataFolder();
+  seedSession(folder, 3_000);
+  const db = openDatabase(join(folder, 'focus-timer.db'));
+  const repository = new SqliteRepository(db);
+  repository.addTask({ name: 'Stats homework', minutes: 1, repeatDays: 0 }, null);
+  repository.setCurrentTask(1);
+  db.prepare('INSERT INTO task_times VALUES (?, 1, 59000)').run('a'.repeat(36));
+  db.close();
+  const { app, page } = await open(folder);
+  expect(await page.locator('.task-time').innerText()).toBe('0:59 / 1:00');
+  const opens = app.waitForEvent('window');
+  await button(page, 'Resume').click();
+  await expect.poll(() => page.locator('.task-time').innerText(), { timeout: 6_000 }).toBe('1:02 / 1:00');
+  expect(await page.locator('.task-time.over').count()).toBe(1);
+  const overlay = await opens;
+  await overlay.getByLabel('Stats homework').click();
+  await button(page, 'To-do').click();
+  await expect.poll(() => page.getByLabel('Stats homework done').isChecked()).toBe(true);
+  expect(await taskRow(page, 'Stats homework').innerText()).toContain('1/1 min');
+  expect(await overlay.getByLabel('Stats homework').isChecked()).toBe(true);
+});
+
+test('tasks finished on earlier days are in the Done list and can be put back', async () => {
+  const folder = dataFolder();
+  const db = openDatabase(join(folder, 'focus-timer.db'));
+  const repository = new SqliteRepository(db);
+  repository.addTask({ name: 'Old one', minutes: null, repeatDays: 0 }, null);
+  repository.setTaskDone(1, '2026-01-01');
+  db.close();
+  const { page } = await open(folder);
+  await button(page, 'To-do').click();
+  expect(await page.getByText('Old one').count()).toBe(0);
+  await button(page, 'Done').click();
+  await button(page, 'Put back Old one').click();
+  await button(page, 'Edit Old one').waitFor();
 });
 
 test('a palette shows at once, is kept only when saved, and reaches the time is up window', async () => {
@@ -489,7 +640,11 @@ test('up to three custom palettes can be colored, named and switched between, an
 
 test('the timer page fits its window without scrolling, in both fonts', async () => {
   const folder = dataFolder();
+  const db = openDatabase(join(folder, 'focus-timer.db'));
+  new SqliteRepository(db).addTask({ name: 'Essay', minutes: 60, repeatDays: 0 }, null);
+  db.close();
   const { page } = await open(folder);
+  await page.getByLabel('Working on').selectOption('Essay');
   const overflow = () =>
     page.evaluate(`[document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth]
       .map((extra) => Math.max(0, extra))`);
@@ -519,7 +674,7 @@ test('buttons stay where they are when pointed at', async () => {
       if (event.target.closest('button')) left.push(event.target.closest('button').outerHTML.slice(0, 90));
     });`);
   const moved: unknown[] = [];
-  for (const view of ['Timer', 'Log', 'Settings']) {
+  for (const view of ['Timer', 'To-do', 'Log', 'Settings']) {
     await button(page, view).click();
     for (const each of await page.locator('button:enabled').all()) {
       await each.scrollIntoViewIfNeeded();
@@ -537,10 +692,19 @@ test('buttons stay where they are when pointed at', async () => {
 });
 
 test('no page is wider than the smallest window', async () => {
-  const { app, page } = await open(dataFolder());
+  const folder = dataFolder();
+  const db = openDatabase(join(folder, 'focus-timer.db'));
+  const repository = new SqliteRepository(db);
+  repository.addTask({ name: 'W'.repeat(60), minutes: 6000, repeatDays: 63 }, null);
+  repository.addTask({ name: 'W'.repeat(60), minutes: null, repeatDays: 0 }, null);
+  repository.addTask({ name: 'W'.repeat(60), minutes: 30, repeatDays: 0 }, 2);
+  repository.setCurrentTask(3);
+  repository.adoptPet({ name: 'W'.repeat(20), adoptedOn: '2999-01-01' });
+  db.close();
+  const { app, page } = await open(folder);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(344, 480));
   for (const font of ['pixel', 'plain']) {
-    for (const view of ['Timer', 'Log', 'Settings']) {
+    for (const view of ['Timer', 'To-do', 'Log', 'Settings']) {
       await button(page, view).click();
       expect([font, view, await page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')]).toEqual([font, view, true]);
     }

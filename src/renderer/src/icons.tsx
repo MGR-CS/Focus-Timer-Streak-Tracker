@@ -12,6 +12,7 @@ export const ArrowLeft = () => <Pixels rows={LEFT} />;
 export const ArrowRight = () => <Pixels rows={LEFT.map((row) => [...row].reverse().join(''))} />;
 const DOWN = ['#######', '.#####.', '..###..', '...#...'];
 export const Chevron = ({ up }: { readonly up: boolean }) => <Pixels rows={up ? [...DOWN].reverse() : DOWN} />;
+export const Play = () => <Pixels rows={['##....', '####..', '######', '####..', '##....']} />;
 export const Check = () => <Pixels rows={['......#', '.....##', '#...##.', '##.##..', '.###...', '..#....']} />;
 export const Speaker = ({ muted }: { readonly muted: boolean }) => (
   <Pixels rows={muted

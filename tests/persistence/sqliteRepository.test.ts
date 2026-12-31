@@ -133,6 +133,7 @@ test('the daily log lists each session of a day in order', () => {
       targetMs: minutes(25),
       elapsedMs: minutes(25),
       creditedMs: minutes(25),
+      tasks: [],
     },
     expect.objectContaining({ id: uuid(2), status: 'RUNNING', completedAt: null, creditedMs: 0 }),
   ]);
@@ -167,4 +168,49 @@ test('days off run from the day the holiday, or hiding the pet, starts to the da
   // The clock may have been set back in between.
   save({}, '2026-12-02');
   expect(repository.loadDaysOff().at(-1)).toEqual({ from: '2026-12-09', to: '2026-12-09' });
+});
+
+test('the log names the tasks of each session, even after they are renamed or deleted', () => {
+  const { repository } = setup();
+  repository.addTask({ name: 'Essay', minutes: 60, repeatDays: 0 }, null);
+  repository.addTask({ name: 'Outlin', minutes: null, repeatDays: 0 }, 1);
+  const progress = saved(1, { elapsedMs: 0 });
+  repository.createSession({ ...running(), session: progress }, 60);
+  const later = { ...progress, elapsedMs: minutes(15) };
+  repository.saveSession({ status: 'PAUSED', session: later, reason: 'USER' }, new Map([[1, minutes(5)], [2, minutes(10)]]));
+  repository.editTask(2, { name: 'Outline', minutes: null, repeatDays: 0 });
+  repository.deleteTask(1);
+  expect(repository.loadTasks(progress.logicalDate)).toEqual([]);
+  expect(repository.loadSessions(progress.logicalDate)[0]!.tasks).toEqual([
+    { name: 'Essay', ms: minutes(5) },
+    { name: 'Essay: Outline', ms: minutes(10) },
+  ]);
+});
+
+test('time on tasks is fixed once the session has ended', () => {
+  const { repository, db } = setup();
+  repository.addTask({ name: 'Essay', minutes: 60, repeatDays: 0 }, null);
+  const progress = saved(1, { elapsedMs: 0 });
+  repository.createSession({ ...running(), session: progress }, 60);
+  const ended = { status: 'ABANDONED', session: { ...progress, elapsedMs: 5_000 }, creditedMs: 0 } as const;
+  repository.saveSession(ended, new Map([[1, 5_000]]));
+  for (const sql of ['UPDATE task_times SET ms = 9000', 'DELETE FROM task_times']) {
+    expect(() => db.exec(sql)).toThrow('time in finished sessions is immutable');
+  }
+});
+
+test('finished tasks of earlier days are listed newest first, and can be put back', () => {
+  const { repository } = setup();
+  for (const name of ['A', 'B', 'C', 'Daily']) {
+    repository.addTask({ name, minutes: null, repeatDays: name === 'Daily' ? 127 : 0 }, null);
+  }
+  repository.setTaskDone(1, '2026-12-20');
+  repository.setTaskDone(2, '2026-12-22');
+  repository.setTaskDone(3, '2026-12-24');
+  repository.setTaskDone(4, '2026-12-20');
+  const names = () => repository.loadDoneTasks('2026-12-24').map((task) => task.name);
+  expect(names()).toEqual(['B', 'A']);
+  repository.setTaskDone(1, null);
+  expect(names()).toEqual(['B']);
+  expect(repository.loadTasks('2026-12-24').map((task) => task.name)).toEqual(['A', 'C', 'Daily']);
 });

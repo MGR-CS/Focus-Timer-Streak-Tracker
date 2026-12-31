@@ -1,12 +1,14 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { SETTING_LIMITS } from '../../core/settings/settings.js';
-import type { CommandResult, Settings } from '../../core/types.js';
+import type { CommandResult, PetView, Settings } from '../../core/types.js';
 import { AppearanceSettings, withNames } from './AppearanceSettings.js';
+import { GiveUpPet } from './GiveUpPet.js';
 import { playSound } from './playSound.js';
 import { settingProblems } from './text.js';
 
 interface Props {
   readonly settings: Settings;
+  readonly pet: PetView | null;
   readonly run: (command: Promise<CommandResult>) => Promise<boolean>;
   readonly onSaved: (settings: Settings) => void;
   /** Shows unsaved colours and font on the whole app; null goes back to the saved ones. */
@@ -21,7 +23,7 @@ const toTime = (minute: number): string =>
   Number.isNaN(minute) ? '' : `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const fromTime = (time: string): number => (time === '' ? Number.NaN : Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)));
 
-export function SettingsView({ settings, run, onSaved, onPreview }: Props) {
+export function SettingsView({ settings, pet, run, onSaved, onPreview }: Props) {
   const [draft, setDraft] = useState(settings);
   const [problems, setProblems] = useState<readonly string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -151,6 +153,7 @@ export function SettingsView({ settings, run, onSaved, onPreview }: Props) {
         {checkbox('petVisible', 'Show the dog')}
         {checkbox('holiday', 'Holiday: missed days do not harm the dog')}
         <p className="quiet">This starts today and does not protect your streak. Hiding the dog keeps it safe too.</p>
+        {pet !== null && pet.health !== 'dead' && <GiveUpPet name={pet.name} run={run} />}
       </fieldset>
 
       <AppearanceSettings draft={draft} change={change} />

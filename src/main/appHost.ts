@@ -17,7 +17,7 @@ export class AppHost {
 
   constructor(
     private readonly controller: TimerController,
-    log: Pick<SqliteRepository, 'loadDays' | 'loadSessions'>,
+    log: Pick<SqliteRepository, 'loadDays' | 'loadSessions' | 'loadDoneTasks'>,
     private readonly publish: (snapshot: AppSnapshot) => void,
   ) {
     const run = (command: () => CommandResult): CommandResult => {
@@ -39,6 +39,14 @@ export class AppHost {
       saveSettings: (settings) => run(() => controller.saveSettings(settings)),
       adoptPet: (name) => run(() => controller.adoptPet(name)),
       renamePet: (name) => run(() => controller.renamePet(name)),
+      giveUpPet: () => run(() => controller.giveUpPet()),
+      addTask: (draft, parentId) => run(() => controller.addTask(draft, parentId)),
+      editTask: (id, draft) => run(() => controller.editTask(id, draft)),
+      setTaskDone: (id, done) => run(() => controller.setTaskDone(id, done)),
+      deleteTask: (id) => run(() => controller.deleteTask(id)),
+      moveTask: (id, by) => run(() => controller.moveTask(id, by)),
+      selectTask: (id) => run(() => controller.selectTask(id)),
+      getDoneTasks: () => log.loadDoneTasks(controller.snapshot().today.logicalDate),
     };
   }
 
@@ -64,7 +72,7 @@ export class AppHost {
 /** Drops what the window does not show, so it redraws once a second and not on every tick. */
 function visibleOnly(key: string, value: unknown): unknown {
   if (key === 'lastTickMonoMs' || key === 'lastHeartbeatAt') return undefined;
-  if (key === 'elapsedMs') return Math.floor((value as number) / 1_000);
+  if (key === 'elapsedMs' || key === 'spentMs') return Math.floor((value as number) / 1_000);
   if (key === 'breakRemainingMs' && value !== null) return Math.ceil((value as number) / 1_000);
   return value;
 }

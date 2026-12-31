@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { AppSnapshot, DayRecord, LogicalDate } from '../../core/types.js';
 import type { SessionLogEntry } from '../../shared/ipc.js';
 import { dayLevel, dayResult, type Month, monthOf, monthWeeks, shiftMonth } from './calendar.js';
@@ -21,7 +21,7 @@ export function LogView({ snapshot }: { readonly snapshot: AppSnapshot }) {
 
   // Read again whenever a session starts or ends, the goal changes or a new day begins.
   const status = snapshot.timer.status;
-  const version = `${today.logicalDate} ${today.creditedMs} ${today.sessionCount} ${today.goalMinutes} ${status}`;
+  const version = `${today.logicalDate} ${today.creditedMs} ${today.sessionCount} ${today.goalMinutes} ${status} ${snapshot.currentTaskId}`;
   useEffect(() => {
     let current = true;
     void window.focusTimer.getDays().then((rows) => {
@@ -167,7 +167,8 @@ export function LogView({ snapshot }: { readonly snapshot: AppSnapshot }) {
           </thead>
           <tbody>
             {sessions.map((session) => (
-              <tr key={session.id}>
+              <Fragment key={session.id}>
+              <tr className={session.tasks.length > 0 ? 'with-tasks' : undefined}>
                 <td>{formatTime(session.startedAt)}</td>
                 <td>{RESULT[session.status]}</td>
                 <td>
@@ -175,6 +176,14 @@ export function LogView({ snapshot }: { readonly snapshot: AppSnapshot }) {
                 </td>
                 <td>{formatDuration(session.creditedMs)}</td>
               </tr>
+              {session.tasks.length > 0 && (
+                <tr>
+                  <td colSpan={4} className="quiet">
+                    {session.tasks.map(({ name, ms }) => `${name} ${formatDuration(ms)}`).join(', ')}
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

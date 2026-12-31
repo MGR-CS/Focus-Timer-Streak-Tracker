@@ -7,9 +7,10 @@ import { SettingsView } from './SettingsView.js';
 import { Speaker } from './icons.js';
 import { playIfOn } from './playSound.js';
 import { describeTimer, formatClock } from './text.js';
+import { TodoView } from './TodoView.js';
 import { TimerView } from './TimerView.js';
 
-const VIEWS = ['Timer', 'Log', 'Settings'] as const;
+const VIEWS = ['Timer', 'To-do', 'Log', 'Settings'] as const;
 type View = (typeof VIEWS)[number];
 
 export function App() {
@@ -89,7 +90,10 @@ export function App() {
     <>
       <nav aria-label="Views">
         {VIEWS.map((name) => (
-          <button key={name} type="button" aria-current={name === view ? 'page' : undefined} onClick={() => setView(name)}>
+          <button key={name} type="button" aria-current={name === view ? 'page' : undefined} onClick={() => {
+              setRefusal(null);
+              setView(name);
+            }}>
             {name}
           </button>
         ))}
@@ -118,9 +122,10 @@ export function App() {
 
       <main>
         {view === 'Timer' && <TimerView snapshot={snapshot} settings={settings} run={run} />}
+        {view === 'To-do' && <TodoView snapshot={snapshot} run={run} />}
         {view === 'Log' && <LogView snapshot={snapshot} />}
         {view === 'Settings' && (
-          <SettingsView settings={settings} run={run} onSaved={setSettings} onPreview={setPreview} />
+          <SettingsView settings={settings} pet={snapshot.pet} run={run} onSaved={setSettings} onPreview={setPreview} />
         )}
       </main>
     </>

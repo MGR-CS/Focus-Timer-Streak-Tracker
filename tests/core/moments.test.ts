@@ -10,6 +10,8 @@ const snapshot = (timer: TimerState, breakRemainingMs: number | null = null): Ap
   breakRemainingMs,
   cycle: { position: 1, total: 4 },
   pet: null,
+  tasks: [],
+  currentTaskId: null,
   saveError: null,
 });
 const finished: TimerState = { status: 'COMPLETED', session: session(), completedAt: at(0).utc };

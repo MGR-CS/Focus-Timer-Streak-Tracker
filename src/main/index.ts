@@ -42,7 +42,11 @@ function launch(): void {
       latest = snapshot;
       if (!wanted) overlay?.destroy();
       else if (overlay === null) {
-        overlay = createOverlay(background(), petIsShown(snapshot.pet, controller.getSettings()));
+        overlay = createOverlay(
+          background(),
+          petIsShown(snapshot.pet, controller.getSettings()),
+          snapshot.currentTaskId !== null,
+        );
         // Also how the window's own close button works: it simply closes itself.
         overlay.on('closed', () => (overlay = null));
       } else overlay.moveTop();

@@ -12,9 +12,12 @@ import {
   type LogicalDate,
   type PetRecord,
   type Settings,
+  type TaskDraft,
+  type TaskRecord,
+  type TaskTime,
   type TimerState,
 } from '../../core/types.js';
-import type { SessionLogEntry } from '../../shared/ipc.js';
+import type { DoneTask, SessionLogEntry } from '../../shared/ipc.js';
 
 type SavedState = Exclude<TimerState, { status: 'IDLE' }>;
 
@@ -120,17 +123,21 @@ export class SqliteRepository implements Repository {
     })();
   }
 
-  saveSession(state: SavedState): void {
+  saveSession(state: SavedState, taskTimes: ReadonlyMap<number, number> = new Map()): void {
     const { session, status } = state;
-    const { changes } = this.sql.updateSession.run({
-      id: session.id,
-      status,
-      elapsedMs: session.elapsedMs,
-      creditedMs: status === 'COMPLETED' ? session.elapsedMs : status === 'ABANDONED' ? state.creditedMs : 0,
-      lastHeartbeatAt: session.lastHeartbeatAt,
-      completedAt: status === 'COMPLETED' ? state.completedAt : null,
-    });
-    if (changes !== 1) throw new Error(`No saved session with id ${session.id}.`);
+    this.db.transaction(() => {
+      // First, because time on tasks is fixed once the session has ended.
+      for (const [taskId, ms] of taskTimes) this.sql.saveTaskTime.run(session.id, taskId, ms);
+      const { changes } = this.sql.updateSession.run({
+        id: session.id,
+        status,
+        elapsedMs: session.elapsedMs,
+        creditedMs: status === 'COMPLETED' ? session.elapsedMs : status === 'ABANDONED' ? state.creditedMs : 0,
+        lastHeartbeatAt: session.lastHeartbeatAt,
+        completedAt: status === 'COMPLETED' ? state.completedAt : null,
+      });
+      if (changes !== 1) throw new Error(`No saved session with id ${session.id}.`);
+    })();
   }
 
   ensureDay(date: LogicalDate, goalMinutes: number): void {
@@ -191,13 +198,75 @@ export class SqliteRepository implements Repository {
     this.sql.renamePet.run(name);
   }
 
+  giveUpPet(): void {
+    this.sql.removePets.run();
+  }
+
   loadDaysOff(): readonly DaysOff[] {
     return this.sql.daysOff.all();
   }
 
+  loadTasks(today: LogicalDate): readonly TaskRecord[] {
+    return this.sql.tasks.all(today).map((task) => ({ ...task, deleted: task.deleted === 1 }));
+  }
+
+  loadCurrentTask(): number | null {
+    return this.sql.currentTask.get()?.id ?? null;
+  }
+
+  setCurrentTask(id: number | null): void {
+    this.db.transaction(() => {
+      this.sql.clearCurrentTask.run();
+      if (id !== null) this.sql.setCurrentTask.run(id);
+    })();
+  }
+
+  addTask({ name, minutes, repeatDays }: TaskDraft, parentId: number | null): void {
+    this.sql.addTask.run({ name, minutes, repeatDays, parentId });
+  }
+
+  editTask(id: number, { name, minutes, repeatDays }: TaskDraft): void {
+    this.sql.editTask.run({ id, name, minutes, repeatDays });
+  }
+
+  setTaskDone(id: number, doneOn: LogicalDate | null): void {
+    this.db.transaction(() => {
+      this.sql.setTaskDone.run(doneOn, id);
+      if (doneOn !== null) this.sql.letGoOfTask.run({ id });
+    })();
+  }
+
+  deleteTask(id: number): void {
+    this.db.transaction(() => {
+      this.sql.letGoOfTask.run({ id });
+      this.sql.deleteTask.run({ id });
+    })();
+  }
+
+  orderTasks(ids: readonly number[]): void {
+    this.db.transaction(() => ids.forEach((id, position) => this.sql.setPosition.run(position, id)))();
+  }
+
+  loadTaskTimes(today: LogicalDate, exceptSession: string | null): readonly TaskTime[] {
+    return this.sql.taskTimes.all({ today, exceptSession });
+  }
+
+  loadSessionTaskTimes(sessionId: string): ReadonlyMap<number, number> {
+    return new Map(this.sql.sessionTaskTimes.all(sessionId).map(({ taskId, ms }) => [taskId, ms]));
+  }
+
+  /** Tasks finished before `today`, newest first. */
+  loadDoneTasks(today: LogicalDate): readonly DoneTask[] {
+    return this.sql.doneTasks.all(today);
+  }
+
   /** Every session of one day, oldest first, for the daily log. */
   loadSessions(date: LogicalDate): readonly SessionLogEntry[] {
-    return this.sql.sessionsOfDay.all(date);
+    const tasks = this.sql.tasksOfDay.all(date);
+    return this.sql.sessionsOfDay.all(date).map((session) => ({
+      ...session,
+      tasks: tasks.filter(({ sessionId }) => sessionId === session.id).map(({ name, ms }) => ({ name, ms })),
+    }));
   }
 }
 
@@ -254,6 +323,7 @@ function prepare(db: Database.Database) {
     pet: db.prepare<[], PetRecord>(`SELECT name, adopted_on AS adoptedOn FROM pets ORDER BY id DESC LIMIT 1`),
     adoptPet: db.prepare<[string, LogicalDate]>(`INSERT INTO pets (name, adopted_on) VALUES (?, ?)`),
     renamePet: db.prepare<[string]>(`UPDATE pets SET name = ? WHERE id = (SELECT max(id) FROM pets)`),
+    removePets: db.prepare(`DELETE FROM pets`),
     daysOff: db.prepare<[], DaysOff>(`SELECT first_day AS "from", last_day AS "to" FROM days_off ORDER BY id`),
     beginDaysOff: db.prepare<[LogicalDate]>(
       `INSERT INTO days_off (first_day) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM days_off WHERE last_day IS NULL)`,
@@ -265,7 +335,55 @@ function prepare(db: Database.Database) {
               credited_ms AS creditedMs, session_count AS sessionCount
        FROM daily_log ORDER BY logical_date`,
     ),
-    sessionsOfDay: db.prepare<[LogicalDate], SessionLogEntry>(
+    tasks: db.prepare<[LogicalDate], Omit<TaskRecord, 'deleted'> & { deleted: number }>(
+      `SELECT task.id, task.parent_id AS parentId, task.name, task.minutes, task.repeat_days AS repeatDays, task.done_on AS doneOn,
+              task.deleted
+       FROM tasks task JOIN tasks head ON head.id = coalesce(task.parent_id, task.id)
+       WHERE head.deleted = 0 AND (head.repeat_days <> 0 OR head.done_on IS NULL OR head.done_on >= ?)
+       ORDER BY task.position, task.id`,
+    ),
+    doneTasks: db.prepare<[LogicalDate], DoneTask>(
+      `SELECT id, name, done_on AS doneOn,
+              (SELECT coalesce(sum(ms), 0) FROM task_times
+               WHERE task_id IN (SELECT id FROM tasks part WHERE part.id = tasks.id OR part.parent_id = tasks.id)) AS spentMs
+       FROM tasks
+       WHERE parent_id IS NULL AND deleted = 0 AND repeat_days = 0 AND done_on < ?
+       ORDER BY done_on DESC, id DESC LIMIT 200`,
+    ),
+    addTask: db.prepare(
+      `INSERT INTO tasks (parent_id, name, minutes, repeat_days, position)
+       VALUES (@parentId, @name, @minutes, @repeatDays, (SELECT coalesce(max(position), 0) + 1 FROM tasks))`,
+    ),
+    editTask: db.prepare(`UPDATE tasks SET name = @name, minutes = @minutes, repeat_days = @repeatDays WHERE id = @id`),
+    setTaskDone: db.prepare<[LogicalDate | null, number]>(`UPDATE tasks SET done_on = ? WHERE id = ?`),
+    deleteTask: db.prepare(`UPDATE tasks SET deleted = 1 WHERE id = @id OR parent_id = @id`),
+    setPosition: db.prepare<[number, number]>(`UPDATE tasks SET position = ? WHERE id = ?`),
+    currentTask: db.prepare<[], { id: number }>(`SELECT id FROM tasks WHERE is_current = 1`),
+    clearCurrentTask: db.prepare(`UPDATE tasks SET is_current = 0 WHERE is_current = 1`),
+    setCurrentTask: db.prepare<[number]>(`UPDATE tasks SET is_current = 1 WHERE id = ?`),
+    letGoOfTask: db.prepare(`UPDATE tasks SET is_current = 0 WHERE is_current = 1 AND (id = @id OR parent_id = @id)`),
+    saveTaskTime: db.prepare<[string, number, number]>(
+      `INSERT INTO task_times (session_id, task_id, ms) VALUES (?, ?, ?)
+       ON CONFLICT (session_id, task_id) DO UPDATE SET ms = excluded.ms`,
+    ),
+    sessionTaskTimes: db.prepare<[string], { taskId: number; ms: number }>(
+      `SELECT task_id AS taskId, ms FROM task_times WHERE session_id = ?`,
+    ),
+    taskTimes: db.prepare<[{ today: LogicalDate; exceptSession: string | null }], TaskTime>(
+      `SELECT task_id AS taskId, sum(ms) AS totalMs, sum(iif(logical_date = @today, ms, 0)) AS todayMs
+       FROM task_times JOIN sessions ON sessions.id = session_id
+       WHERE session_id IS NOT @exceptSession
+       GROUP BY task_id`,
+    ),
+    tasksOfDay: db.prepare<[LogicalDate], { sessionId: string; name: string; ms: number }>(
+      `SELECT session_id AS sessionId, iif(head.id IS NULL, task.name, head.name || ': ' || task.name) AS name, ms
+       FROM task_times
+       JOIN sessions ON sessions.id = session_id
+       JOIN tasks task ON task.id = task_id
+       LEFT JOIN tasks head ON head.id = task.parent_id
+       WHERE logical_date = ? ORDER BY task_times.rowid`,
+    ),
+    sessionsOfDay: db.prepare<[LogicalDate], Omit<SessionLogEntry, 'tasks'>>(
       `SELECT id, status, cycle_position AS cyclePosition, started_at AS startedAt, completed_at AS completedAt,
               target_ms AS targetMs, elapsed_ms AS elapsedMs, credited_ms AS creditedMs
        FROM sessions WHERE logical_date = ? ORDER BY rowid`,
