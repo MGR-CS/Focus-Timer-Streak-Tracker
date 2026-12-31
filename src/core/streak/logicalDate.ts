@@ -8,6 +8,6 @@ export const toLogicalDate: ToLogicalDate = (local, dayStartMinute) => {
   return format(Date.UTC(local.year, local.month - 1, local.day - (beforeDayStart ? 1 : 0)));
 };
 
-export function previousDate(date: LogicalDate): LogicalDate {
-  return format(Date.parse(date) - 86_400_000);
-}
+const DAY_MS = 86_400_000;
+export const previousDate = (date: LogicalDate): LogicalDate => format(Date.parse(date) - DAY_MS);
+export const nextDate = (date: LogicalDate): LogicalDate => format(Date.parse(date) + DAY_MS);

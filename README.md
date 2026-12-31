@@ -37,7 +37,7 @@ The installer is not signed, so Windows may show "Windows protected your PC". Ch
 ## Work on it
 
 ```
-npm run dev         # reloads the window as you edit
+npm run dev         # reloads the window as you edit; a list in the room shows every mood of the dog
 npm test            # core, storage and wording
 npm run test:app    # clicks through the real app
 npm run typecheck
@@ -47,6 +47,7 @@ npm run typecheck
 - Timer, streaks, cycles: `src/core`
 - Storage and app start-up: `src/main`
 - Screens: `src/renderer/src`
+- The dog's pictures, and how to use your own: `src/renderer/src/sprites`
 
 Your sessions are in `focus-timer.db`, on Windows in `%APPDATA%\Focus Timer`.
 `npm start` and `npm run dev` share it; the tests never touch it. Before an update changes

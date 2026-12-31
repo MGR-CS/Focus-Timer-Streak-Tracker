@@ -128,7 +128,19 @@ main > section { flex: none; }
 .split { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 
 .room { position: relative; flex: 0 1 176px; min-height: 136px; margin-top: auto; border-top: var(--px) solid var(--field); overflow: hidden; }
-.room canvas { position: absolute; bottom: 0; left: 0; image-rendering: pixelated; }
+.room canvas { position: absolute; bottom: 0; left: 0; }
+canvas { image-rendering: pixelated; }
+/* The dog's name sits on the wall and its form over the floor. */
+.pet-name { position: absolute; top: 4px; left: 0.8rem; padding: 0.15rem 0.6rem 0.25rem; background: var(--panel); }
+.pet-name { line-height: 1.15; white-space: pre-line; }
+.adopt { position: absolute; bottom: 8px; left: 0.8rem; }
+.pet-form { position: absolute; inset: auto 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; padding: 0.4rem 0.8rem; background: var(--panel); }
+.pet-form label { display: flex; flex: 1 1 7rem; align-items: center; gap: 0.5rem; min-width: 0; }
+/* The ball itself is on the canvas: this is what takes hold of it. */
+.ball, .ball:hover:where(:not(:disabled)) { position: absolute; bottom: 0; left: 0; width: 36px; height: 36px; margin: 0; padding: 0; background: none; box-shadow: none; cursor: grab; touch-action: none; }
+.ball:active { cursor: grabbing; }
+.ball:focus-visible { outline-offset: 0; }
+.mood-preview { position: absolute; top: 4px; right: 4px; }
 
 .log { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding: 1rem 1.1rem; }
 .log header { display: flex; align-items: center; gap: 0.5rem; }
@@ -199,4 +211,5 @@ th { font-weight: 400; color: var(--quiet); text-align: left; }
 .overlay-page { overflow: hidden; -webkit-app-region: drag; user-select: none; }
 .overlay-page button { -webkit-app-region: no-drag; }
 .overlay { height: 100vh; border: var(--px) solid var(--edge); }
+.overlay canvas { position: absolute; right: 20px; bottom: 20px; }
 .overlay h1 { font-size: 1.6rem; line-height: 1.3; }

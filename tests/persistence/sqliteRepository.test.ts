@@ -37,6 +37,8 @@ test('every setting survives saving and loading', () => {
     overlayEnabled: false,
     palette: 'custom2',
     plainFont: true,
+    petVisible: false,
+    holiday: true,
     customPalettes: {
       custom1: null,
       custom2: { name: "Mark's night", base: 'retro', page: 0, panel: 0x123456, text: 0xffffff, focus: 0xe08030, rest: -1 },
@@ -135,4 +137,34 @@ test('the daily log lists each session of a day in order', () => {
     expect.objectContaining({ id: uuid(2), status: 'RUNNING', completedAt: null, creditedMs: 0 }),
   ]);
   expect(repository.loadSessions('2026-12-25')).toEqual([]);
+});
+
+test('the pet last adopted is the one that counts', () => {
+  const { repository } = setup();
+  expect(repository.loadPet()).toBeNull();
+  repository.adoptPet({ name: 'Mochi', adoptedOn: '2026-12-01' });
+  repository.adoptPet({ name: "O'Malley", adoptedOn: '2026-12-01' });
+  expect(repository.loadPet()).toEqual({ name: "O'Malley", adoptedOn: '2026-12-01' });
+  repository.renamePet('Max');
+  expect(repository.loadPet()).toEqual({ name: 'Max', adoptedOn: '2026-12-01' });
+});
+
+test('days off run from the day the holiday, or hiding the pet, starts to the day it ends', () => {
+  const { repository } = setup();
+  const save = (over: Partial<Settings>, today: string) => repository.saveSettings({ ...DEFAULT_SETTINGS, ...over }, today);
+  expect(repository.loadDaysOff()).toEqual([]);
+  save({ holiday: true }, '2026-12-05');
+  save({ holiday: true, breakCount: 2 }, '2026-12-06');
+  expect(repository.loadDaysOff()).toEqual([{ from: '2026-12-05', to: null }]);
+  save({ holiday: true, petVisible: false }, '2026-12-07');
+  save({ holiday: false, petVisible: false }, '2026-12-08');
+  save({}, '2026-12-09');
+  save({ petVisible: false }, '2026-12-09');
+  expect(repository.loadDaysOff()).toEqual([
+    { from: '2026-12-05', to: '2026-12-09' },
+    { from: '2026-12-09', to: null },
+  ]);
+  // The clock may have been set back in between.
+  save({}, '2026-12-02');
+  expect(repository.loadDaysOff().at(-1)).toEqual({ from: '2026-12-09', to: '2026-12-09' });
 });

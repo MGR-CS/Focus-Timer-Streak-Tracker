@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, type BrowserWindow, dialog, ipcMain, powerMonitor, session } from 'electron';
 import { overlayAfter } from '../core/moments.js';
+import { petIsShown } from '../core/pet/pet.js';
 import { resolveTheme } from '../core/theme/theme.js';
 import { TimerController } from '../core/timer/controller.js';
 import { type AppSnapshot, TICK_INTERVAL_MS } from '../core/types.js';
@@ -41,7 +42,7 @@ function launch(): void {
       latest = snapshot;
       if (!wanted) overlay?.destroy();
       else if (overlay === null) {
-        overlay = createOverlay(background());
+        overlay = createOverlay(background(), petIsShown(snapshot.pet, controller.getSettings()));
         // Also how the window's own close button works: it simply closes itself.
         overlay.on('closed', () => (overlay = null));
       } else overlay.moveTop();

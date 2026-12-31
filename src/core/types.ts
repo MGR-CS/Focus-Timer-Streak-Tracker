@@ -214,6 +214,32 @@ export interface Settings {
   readonly customPalettes: Readonly<Record<CustomId, CustomPalette | null>>;
   /** A plain font in place of the pixel ones. */
   readonly plainFont: boolean;
+
+  readonly petVisible: boolean;
+  /** Missed days do not harm the pet. The streak is not protected. */
+  readonly holiday: boolean;
+}
+
+/* ---------- The pet ---------- */
+
+export interface PetRecord {
+  readonly name: string;
+  readonly adoptedOn: LogicalDate;
+}
+
+/** Days on which the pet was on holiday or hidden, first and last included. `to` is null while they last. */
+export interface DaysOff {
+  readonly from: LogicalDate;
+  readonly to: LogicalDate | null;
+}
+
+export type PetHealth = 'happy' | 'sad' | 'sick' | 'dead';
+
+export interface PetView extends PetRecord {
+  readonly health: PetHealth;
+  /** Missed days in a row, up to 3. */
+  readonly missedDays: number;
+  readonly diedOn: LogicalDate | null;
 }
 
 /* ---------- What the app shows ---------- */
@@ -225,6 +251,8 @@ export interface AppSnapshot {
   readonly breakRemainingMs: number | null;
   /** For "Session 2 of 4"; total is 1 when breaks are off. */
   readonly cycle: { readonly position: number; readonly total: number };
+  /** Null until one is adopted. A dead one stays until the next is. */
+  readonly pet: PetView | null;
   /** Why the latest save failed, or null. It is retried on every tick. */
   readonly saveError: string | null;
 }

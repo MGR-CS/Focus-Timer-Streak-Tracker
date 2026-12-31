@@ -22,6 +22,8 @@ const api: FocusTimerApi = {
   getSessions: (date) => call('getSessions', date),
   getSettings: () => call('getSettings'),
   saveSettings: (settings) => call('saveSettings', settings),
+  adoptPet: (name) => call('adoptPet', name),
+  renamePet: (name) => call('renamePet', name),
 };
 
 contextBridge.exposeInMainWorld('focusTimer', api);

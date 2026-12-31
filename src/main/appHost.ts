@@ -37,6 +37,8 @@ export class AppHost {
       getSessions: (date) => log.loadSessions(date),
       getSettings: () => controller.getSettings(),
       saveSettings: (settings) => run(() => controller.saveSettings(settings)),
+      adoptPet: (name) => run(() => controller.adoptPet(name)),
+      renamePet: (name) => run(() => controller.renamePet(name)),
     };
   }
 

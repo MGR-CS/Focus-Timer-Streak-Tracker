@@ -70,6 +70,8 @@ export const settings = (over: Partial<Settings> = {}): Settings => ({
   overlayEnabled: true,
   palette: 'midnight',
   plainFont: false,
+  petVisible: true,
+  holiday: false,
   customPalettes: { custom1: null, custom2: null, custom3: null },
   ...over,
 });

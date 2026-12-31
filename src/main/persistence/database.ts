@@ -4,12 +4,13 @@ import initial from './migrations/001_initial.sql?raw';
 import soundAndOverlay from './migrations/002_sound_and_overlay.sql?raw';
 import appearance from './migrations/003_appearance.sql?raw';
 import customPalettes from './migrations/004_custom_palettes.sql?raw';
+import pet from './migrations/005_pet.sql?raw';
 
 /** The SQL text of one migration. */
 export type Migration = string;
 
 /** In order. Add new ones at the end; never edit one that has been released. */
-export const MIGRATIONS: readonly Migration[] = [initial, soundAndOverlay, appearance, customPalettes];
+export const MIGRATIONS: readonly Migration[] = [initial, soundAndOverlay, appearance, customPalettes, pet];
 
 /**
  * Opens the database file, creating or upgrading it as needed. Before an

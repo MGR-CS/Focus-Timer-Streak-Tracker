@@ -9,6 +9,7 @@ const snapshot = (timer: TimerState, over: Partial<AppSnapshot> = {}): AppSnapsh
   streak: { currentStreak: 0, todayQualified: false, pending: null },
   breakRemainingMs: null,
   cycle: { position: 2, total: 4 },
+  pet: null,
   saveError: null,
   ...over,
 });

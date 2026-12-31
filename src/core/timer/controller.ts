@@ -1,4 +1,5 @@
 import { breakAfter, nextCycleSlot } from '../cycle/cycle.js';
+import { checkPet, isPetName } from '../pet/pet.js';
 import type { Clock, Repository } from '../ports.js';
 import { invalidSettings, isWithinLimits } from '../settings/settings.js';
 import { computeStreak } from '../streak/computeStreak.js';
@@ -9,8 +10,11 @@ import {
   type BreakState,
   type CommandResult,
   type DayRecord,
+  type DaysOff,
   type LastSession,
   type LogicalDate,
+  type PetRecord,
+  type PetView,
   type Settings,
   type TimerEvent,
   type TimerState,
@@ -46,7 +50,11 @@ export class TimerController {
 
   private today: LogicalDate;
   private days: readonly DayRecord[] = [];
-  /** `days` no longer matches the database, or today has no goal snapshot yet. */
+  private daysOff: readonly DaysOff[] = [];
+  private pet: PetRecord | null = null;
+  /** The last answer from checkPet and what it was worked out from: it goes through every day of the pet's life. */
+  private petCheck: { readonly from: readonly unknown[]; readonly view: PetView } | null = null;
+  /** `days` and the rest no longer match the database, or today has no goal snapshot yet. */
   private daysStale = true;
 
   /** The timer holds something the database does not. */
@@ -162,6 +170,38 @@ export class TimerController {
     return this.done();
   }
 
+  adoptPet(name: string): CommandResult {
+    const current = this.checkedPet();
+    if (current !== null && current.health !== 'dead') return refuse(`${current.name} is still here.`);
+    if (!isPetName(name)) return refuse(BAD_NAME);
+    const pet = { name: name.trim(), adoptedOn: this.currentDate() };
+    return this.changePet(() => this.repository.adoptPet(pet));
+  }
+
+  renamePet(name: string): CommandResult {
+    const current = this.checkedPet();
+    if (current === null || current.health === 'dead') return refuse('There is no pet to rename.');
+    if (!isPetName(name)) return refuse(BAD_NAME);
+    return this.changePet(() => this.repository.renamePet(name.trim()));
+  }
+
+  private changePet(write: () => void): CommandResult {
+    if (!this.attempt(write)) return this.couldNotSave();
+    this.daysStale = true;
+    return this.done();
+  }
+
+  private checkedPet(): PetView | null {
+    if (this.pet === null) return null;
+    const { timer } = this;
+    const open = timer.status === 'RUNNING' || timer.status === 'PAUSED' ? timer.session : null;
+    const from = [this.pet, this.days, this.daysOff, this.today, open?.logicalDate];
+    if (this.petCheck === null || from.some((value, index) => value !== this.petCheck!.from[index])) {
+      this.petCheck = { from, view: checkPet(this.pet, this.days, this.daysOff, this.today, open) };
+    }
+    return this.petCheck.view;
+  }
+
   snapshot(): AppSnapshot {
     const { timer, today, settings } = this;
     const open = timer.status === 'RUNNING' || timer.status === 'PAUSED' ? timer.session : null;
@@ -183,6 +223,7 @@ export class TimerController {
           ? Math.max(0, this.breakState.endsAtMonoMs - this.clock.now().monoMs)
           : null,
       cycle: { position, total: Math.max(position, settings.breaksEnabled ? settings.breakCount + 1 : 1) },
+      pet: this.checkedPet(),
       saveError: this.saveError,
     };
   }
@@ -235,6 +276,8 @@ export class TimerController {
       const refreshed = this.attempt(() => {
         this.repository.ensureDay(today, this.settings.dailyGoalMinutes);
         this.days = this.repository.loadDays();
+        this.daysOff = this.repository.loadDaysOff();
+        this.pet = this.repository.loadPet();
       });
       if (refreshed) this.daysStale = false;
     }
@@ -276,6 +319,8 @@ export class TimerController {
     return refuse(`Could not save: ${this.saveError ?? 'unknown error'}`);
   }
 }
+
+const BAD_NAME = 'A name has 1 to 20 characters.';
 
 function refuse(message: string): CommandResult {
   return { ok: false, message };

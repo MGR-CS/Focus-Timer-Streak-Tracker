@@ -2,8 +2,10 @@ import { DEFAULT_SETTINGS } from '../../../src/core/settings/settings.js';
 import type {
   ActiveSessionRow,
   DayRecord,
+  DaysOff,
   LastSession,
   LogicalDate,
+  PetRecord,
   Settings,
   TimerState,
 } from '../../../src/core/types.js';
@@ -16,6 +18,8 @@ export class FakeRepository implements TestRepository {
   readonly rows: Row[] = [];
   readonly goals = new Map<LogicalDate, number>();
   settings: Settings;
+  private pet: PetRecord | null = null;
+  private daysOff: DaysOff[] = [];
   readonly failureMessage = 'disk full';
   failing = false;
   saves = 0;
@@ -108,7 +112,29 @@ export class FakeRepository implements TestRepository {
       this.goals.set(today, settings.dailyGoalMinutes);
       for (const date of this.goals.keys()) if (date > today) this.goals.set(date, settings.dailyGoalMinutes);
     }
+    const open = this.daysOff.at(-1)?.to === null;
+    const off = settings.holiday || !settings.petVisible;
+    if (off && !open) this.daysOff.push({ from: today, to: null });
+    if (!off && open) this.daysOff.push({ ...this.daysOff.pop()!, to: today });
     this.settings = settings;
+  }
+
+  loadPet(): PetRecord | null {
+    return this.pet;
+  }
+
+  adoptPet(pet: PetRecord): void {
+    this.write();
+    this.pet = pet;
+  }
+
+  renamePet(name: string): void {
+    this.write();
+    this.pet = { ...this.pet!, name };
+  }
+
+  loadDaysOff(): readonly DaysOff[] {
+    return [...this.daysOff];
   }
 
   loadDays(): readonly DayRecord[] {

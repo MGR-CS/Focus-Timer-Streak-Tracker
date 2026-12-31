@@ -9,6 +9,7 @@ const snapshot = (timer: TimerState, breakRemainingMs: number | null = null): Ap
   streak: { currentStreak: 0, todayQualified: false, pending: null },
   breakRemainingMs,
   cycle: { position: 1, total: 4 },
+  pet: null,
   saveError: null,
 });
 const finished: TimerState = { status: 'COMPLETED', session: session(), completedAt: at(0).utc };

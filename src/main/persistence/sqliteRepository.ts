@@ -7,8 +7,10 @@ import {
   type ActiveSessionRow,
   type CustomPalette,
   type DayRecord,
+  type DaysOff,
   type LastSession,
   type LogicalDate,
+  type PetRecord,
   type Settings,
   type TimerState,
 } from '../../core/types.js';
@@ -37,6 +39,8 @@ const SETTING_KEYS = {
   overlayEnabled: 'overlay_enabled',
   palette: 'palette',
   plainFont: 'plain_font',
+  petVisible: 'pet_visible',
+  holiday: 'holiday',
 } as const satisfies Record<SimpleSetting, string>;
 const SETTING_NAMES = Object.keys(SETTING_KEYS) as SimpleSetting[];
 
@@ -162,6 +166,8 @@ export class SqliteRepository implements Repository {
         if (custom === null) return;
         this.sql.insertCustomPalette.run({ ...custom, slot: index + 1, base: PALETTE_IDS.indexOf(custom.base) });
       });
+      if (settings.holiday || !settings.petVisible) this.sql.beginDaysOff.run(today);
+      else this.sql.endDaysOff.run(today);
       if (goalChanged) {
         this.sql.ensureDay.run(today, settings.dailyGoalMinutes);
         this.sql.updateGoalsFrom.run(settings.dailyGoalMinutes, today);
@@ -171,6 +177,22 @@ export class SqliteRepository implements Repository {
 
   loadDays(): readonly DayRecord[] {
     return this.sql.days.all();
+  }
+
+  loadPet(): PetRecord | null {
+    return this.sql.pet.get() ?? null;
+  }
+
+  adoptPet({ name, adoptedOn }: PetRecord): void {
+    this.sql.adoptPet.run(name, adoptedOn);
+  }
+
+  renamePet(name: string): void {
+    this.sql.renamePet.run(name);
+  }
+
+  loadDaysOff(): readonly DaysOff[] {
+    return this.sql.daysOff.all();
   }
 
   /** Every session of one day, oldest first, for the daily log. */
@@ -229,6 +251,15 @@ function prepare(db: Database.Database) {
       `INSERT INTO custom_palettes (slot, name, base, page, panel, text, focus, rest)
        VALUES (@slot, @name, @base, @page, @panel, @text, @focus, @rest)`,
     ),
+    pet: db.prepare<[], PetRecord>(`SELECT name, adopted_on AS adoptedOn FROM pets ORDER BY id DESC LIMIT 1`),
+    adoptPet: db.prepare<[string, LogicalDate]>(`INSERT INTO pets (name, adopted_on) VALUES (?, ?)`),
+    renamePet: db.prepare<[string]>(`UPDATE pets SET name = ? WHERE id = (SELECT max(id) FROM pets)`),
+    daysOff: db.prepare<[], DaysOff>(`SELECT first_day AS "from", last_day AS "to" FROM days_off ORDER BY id`),
+    beginDaysOff: db.prepare<[LogicalDate]>(
+      `INSERT INTO days_off (first_day) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM days_off WHERE last_day IS NULL)`,
+    ),
+    // max: the clock may have been set back since they began.
+    endDaysOff: db.prepare<[LogicalDate]>(`UPDATE days_off SET last_day = max(first_day, ?) WHERE last_day IS NULL`),
     days: db.prepare<[], DayRecord>(
       `SELECT logical_date AS logicalDate, goal_minutes AS goalMinutes,
               credited_ms AS creditedMs, session_count AS sessionCount

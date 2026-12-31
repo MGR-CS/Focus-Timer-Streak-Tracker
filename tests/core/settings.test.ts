@@ -22,11 +22,13 @@ test('the defaults are valid and match the agreed values', () => {
     overlayEnabled: true,
     palette: 'midnight',
     plainFont: false,
+    petVisible: true,
+    holiday: false,
     customPalettes: { custom1: null, custom2: null, custom3: null },
   });
 });
 
-// Same limits as the CHECK in 004_custom_palettes.sql.
+// Same limits as the CHECK in 005_pet.sql.
 test.each<[keyof Settings, number, number]>([
   ['defaultSessionMinutes', 1, 600],
   ['breakCount', 1, 20],

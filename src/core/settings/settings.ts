@@ -19,9 +19,11 @@ export const DEFAULT_SETTINGS: Settings = {
   palette: 'midnight',
   customPalettes: { custom1: null, custom2: null, custom3: null },
   plainFont: false,
+  petVisible: true,
+  holiday: false,
 };
 
-/** Same limits as the CHECK in 004_custom_palettes.sql. */
+/** Same limits as the CHECK in 005_pet.sql. */
 export const SETTING_LIMITS = {
   defaultSessionMinutes: { min: 1, max: 600 },
   breakCount: { min: 1, max: 20 },

@@ -30,6 +30,20 @@ const RELEASES = [
       },
     },
   },
+  {
+    release: '0.3.0',
+    version: 4,
+    changed: {
+      dailyGoalMinutes: 50,
+      plainFont: true,
+      palette: 'custom2',
+      customPalettes: {
+        custom1: null,
+        custom2: { name: 'Orange tea', base: 'dark', page: -1, panel: -1, text: -1, focus: 0xe08030, rest: -1 },
+        custom3: null,
+      },
+    },
+  },
 ];
 
 function copyOf(release: string): string {

@@ -1,26 +1,30 @@
 import { useEffect, useState } from 'react';
-import type { AppSnapshot, CommandResult } from '../../core/types.js';
+import { petIsShown } from '../../core/pet/pet.js';
+import { basePalette } from '../../core/theme/theme.js';
+import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
 import { applyTheme } from './applyTheme.js';
+import { PetPortrait } from './Pet.js';
+import { petText, poseOf } from './petLook.js';
 import { describeOverlay } from './text.js';
 
 /** The time's-up window. The main process opens it, and closes it when the timer moves on. */
 export function TimeUp() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
-  const [themed, setThemed] = useState(false);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = window.focusTimer.onSnapshot(setSnapshot);
     void window.focusTimer.getSnapshot().then((first) => setSnapshot((current) => current ?? first));
-    void window.focusTimer.getSettings().then((settings) => {
-      applyTheme(settings);
-      setThemed(true);
+    void window.focusTimer.getSettings().then((saved) => {
+      applyTheme(saved);
+      setSettings(saved);
     });
     return unsubscribe;
   }, []);
 
-  if (!themed || snapshot?.timer.status !== 'COMPLETED') return null;
-  const { timer, breakRemainingMs } = snapshot;
+  if (settings === null || snapshot?.timer.status !== 'COMPLETED') return null;
+  const { timer, breakRemainingMs, pet } = snapshot;
   const { title, detail } = describeOverlay(snapshot);
 
   const run = async (command: Promise<CommandResult>): Promise<void> => {
@@ -52,6 +56,9 @@ export function TimeUp() {
           Close
         </button>
       </div>
+      {pet !== null && petIsShown(pet, settings) && (
+        <PetPortrait label={petText(pet).label} pose={poseOf(pet, snapshot)} palette={basePalette(settings)} />
+      )}
     </main>
   );
 }

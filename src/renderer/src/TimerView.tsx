@@ -140,7 +140,7 @@ export function TimerView({ snapshot, settings, run }: Props) {
       </section>
 
       <DayProgress snapshot={snapshot} settings={settings} />
-      <Room settings={settings} />
+      <Room snapshot={snapshot} settings={settings} run={run} />
     </>
   );
 }

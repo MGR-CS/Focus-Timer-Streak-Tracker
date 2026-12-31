@@ -95,5 +95,9 @@ export class SqliteTestRepository implements TestRepository {
   ensureDay: TestRepository['ensureDay'] = (date, goal) => this.real.ensureDay(date, goal);
   loadSettings = (): Settings => this.real.loadSettings();
   saveSettings: TestRepository['saveSettings'] = (settings, today) => this.real.saveSettings(settings, today);
+  loadPet: TestRepository['loadPet'] = () => this.real.loadPet();
+  adoptPet: TestRepository['adoptPet'] = (pet) => this.real.adoptPet(pet);
+  renamePet: TestRepository['renamePet'] = (name) => this.real.renamePet(name);
+  loadDaysOff: TestRepository['loadDaysOff'] = () => this.real.loadDaysOff();
   loadDays = (): ReturnType<TestRepository['loadDays']> => this.real.loadDays();
 }

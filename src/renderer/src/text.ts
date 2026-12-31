@@ -18,10 +18,12 @@ export function formatDuration(ms: number): string {
 
 // A logical date has no time zone; reading and printing it as UTC keeps it unshifted.
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const MONTH = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
 export const formatDay = (date: LogicalDate): string => DAY.format(new Date(date));
+export const formatDate = (date: LogicalDate): string => DATE.format(new Date(date));
 export const formatMonth = (month: string): string => MONTH.format(new Date(`${month}-01`));
 export const formatShortMonth = (month: string): string => formatMonth(month).slice(0, 3);
 export const formatTime = (utc: string): string => TIME.format(new Date(utc));

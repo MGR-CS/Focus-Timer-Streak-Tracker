@@ -98,10 +98,11 @@ src/
     theme/palettes.ts           the colours of each palette
     theme/theme.ts              custom colours, and what follows from them
     theme/colour.ts             mixing and contrast
+    pet/pet.ts                  how the dog is, worked out from the log
     moments.ts                  what just happened: an ending, the last minute, a tick
   main/                         Electron main process
     persistence/
-      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes
+      migrations/               001 initial, 002 sound and overlay settings, 003 appearance, 004 custom palettes, 005 the dog
       database.ts               open, PRAGMAs, migrate
       sqliteRepository.ts       implements Repository
     systemClock.ts              implements Clock
@@ -113,6 +114,10 @@ src/
     App, TimerView, DayProgress, LogView, SettingsView, AppearanceSettings
     applyTheme.ts, styles.css   colours and font onto the page; the pixel look
     Room.tsx, roomBlocks.ts     the picture on the timer page
+    Pet.tsx, PetCorner.tsx      the dog and its ball; its name, adopting and renaming
+    petLook.ts, play.ts         which picture and words; chasing the ball, without React
+    sprites/                    the dog's pictures
+    moodPreview.ts              every mood, for `npm run dev` only
     text.ts, calendar.ts, goal.ts  wording, calendar and goal rules, without React
     playSound.ts                the sounds, made on the spot
     TimeUp.tsx, overlay.tsx     the time's-up window
@@ -195,7 +200,7 @@ refused and never overwritten. The SQL is built into the bundle through Vite's
 
 **Upgrading.** Before an upgrade the old database is copied to
 `focus-timer.db.backup-v<old version>`. If the copy fails, nothing is changed. The test
-fixtures `v0.1.0.sqlite` and `v0.2.0.sqlite` were made by the code of those releases; add one for every release
+fixtures `v0.1.0.sqlite` and `v0.2.0.sqlite` were made by the code of those releases, and so on; add one for every release
 that changes the schema.
 
 **When a save fails** (disk full, file locked):
@@ -280,6 +285,18 @@ memory on Windows will differ.
   puts the old one back.
 - **The room** is drawn in code from the palette. Its window shows morning from 5 AM, day
   from 8 AM, evening from 5 PM and night from 7 PM, by the computer's clock.
+- **The dog** has no stored health. `pet.ts` works it out from the log each time, so a wrong
+  clock or a late save cannot do lasting harm.
+  - Missed days in a row make it sad (1), sick (2) or dead (3). A day is missed if its goal
+    was not met. The day of adoption and today are never missed.
+  - Meeting a goal, today's included, cures it at once.
+  - Days on holiday, or with the dog hidden, are not missed. They are kept in `days_off`,
+    begin on the day of the change, and never affect the streak.
+  - A session left open on an earlier day may still save that day, so until it ends that
+    day is not judged and the dog cannot die.
+  - There is one dog at a time. A new one can be adopted, and named, only after the last died.
+- **The ball** exists only during a break. While focusing the dog lies still, so that nothing
+  moves on screen.
 - **Isolation.** The page is sandboxed, has no Node access, and can load only its own
   files. Spell checking is off because Chromium would download dictionaries.
 - **Data** is in `focus-timer.db` in the app's data folder, on Windows

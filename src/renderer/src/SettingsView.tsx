@@ -15,7 +15,7 @@ interface Props {
 
 type MinuteOrCount = 'defaultSessionMinutes' | 'breakCount' | 'breakMinutes' | 'dailyGoalMinutes';
 
-type Switch = 'soundEnds' | 'soundAlmostUp' | 'soundTicking' | 'soundButtons' | 'overlayEnabled';
+type Switch = 'soundEnds' | 'soundAlmostUp' | 'soundTicking' | 'soundButtons' | 'overlayEnabled' | 'petVisible' | 'holiday';
 
 const toTime = (minute: number): string =>
   Number.isNaN(minute) ? '' : `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
@@ -144,6 +144,13 @@ export function SettingsView({ settings, run, onSaved, onPreview }: Props) {
         {checkbox('soundAlmostUp', 'When one minute is left')}
         {checkbox('soundTicking', 'Ticking while I focus')}
         {checkbox('soundButtons', 'Pointing at and pressing buttons')}
+      </fieldset>
+
+      <fieldset>
+        <legend>Dog</legend>
+        {checkbox('petVisible', 'Show the dog')}
+        {checkbox('holiday', 'Holiday: missed days do not harm the dog')}
+        <p className="quiet">This starts today and does not protect your streak. Hiding the dog keeps it safe too.</p>
       </fieldset>
 
       <AppearanceSettings draft={draft} change={change} />

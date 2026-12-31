@@ -464,4 +464,84 @@ export function describeController(createRepository: (settings: Partial<Settings
       expect(app.snapshot.saveError).toBeNull();
     });
   });
+
+  describe('the pet', () => {
+    test('there is none until one is adopted, and its name is kept', () => {
+      const app = setup();
+      expect(app.snapshot.pet).toBeNull();
+      expect(ok(app.controller.adoptPet('  Mochi ')).pet).toEqual({
+        name: 'Mochi',
+        adoptedOn: '2026-12-24',
+        health: 'happy',
+        missedDays: 0,
+        diedOn: null,
+      });
+      app.crashAndReopen(1_000);
+      expect(app.snapshot.pet?.name).toBe('Mochi');
+    });
+
+    test.each(['', '   ', 'x'.repeat(21)])('cannot be called %o', (name) => {
+      const app = setup();
+      expect(app.controller.adoptPet(name)).toEqual({ ok: false, message: 'A name has 1 to 20 characters.' });
+      ok(app.controller.adoptPet('Mochi'));
+      expect(app.controller.renamePet(name).ok).toBe(false);
+      expect(app.snapshot.pet?.name).toBe('Mochi');
+    });
+
+    test('grows sad, then sick, and is cured by a met goal the moment it is met', () => {
+      const app = setup({ dailyGoalMinutes: 25 });
+      ok(app.controller.adoptPet('Mochi'));
+      const health = (date: string) => {
+        app.clock.setWall(`${date}T09:00:00`);
+        app.run(1_000);
+        return app.snapshot.pet?.health;
+      };
+      expect(['2026-12-25', '2026-12-26', '2026-12-27'].map(health)).toEqual(['happy', 'sad', 'sick']);
+      ok(app.controller.start(25));
+      app.run(minutes(24));
+      expect(app.snapshot.pet?.health).toBe('sick');
+      app.run(minutes(1));
+      expect(app.snapshot.pet?.health).toBe('happy');
+    });
+
+    test('there is one at a time: another can be adopted, and must be named, only after it died', () => {
+      const app = setup();
+      expect(app.controller.renamePet('Max').ok).toBe(false);
+      ok(app.controller.adoptPet('Mochi'));
+      expect(app.controller.adoptPet('Max').ok).toBe(false);
+      expect(ok(app.controller.renamePet('Max')).pet?.name).toBe('Max');
+      app.clock.setWall('2026-12-28T09:00:00');
+      app.run(1_000);
+      expect(app.snapshot.pet).toMatchObject({ health: 'dead', diedOn: '2026-12-27' });
+      expect(app.controller.renamePet('Zed').ok).toBe(false);
+      expect(ok(app.controller.adoptPet('Kiko')).pet).toMatchObject({ name: 'Kiko', adoptedOn: '2026-12-28', health: 'happy' });
+    });
+
+    test.each([{ holiday: true }, { petVisible: false }])('%o protects it but not the streak', (over) => {
+      const app = setup({ dailyGoalMinutes: 25 });
+      app.repository.addDay('2026-12-23', 60);
+      ok(app.controller.adoptPet('Mochi'));
+      ok(app.controller.saveSettings(settings(over)));
+      expect(app.snapshot.streak.currentStreak).toBe(1);
+      app.clock.setWall('2027-01-24T09:00:00');
+      app.run(1_000);
+      expect(app.snapshot).toMatchObject({ pet: { health: 'happy' }, streak: { currentStreak: 0 } });
+      ok(app.controller.saveSettings(settings()));
+      app.clock.setWall('2027-01-26T09:00:00');
+      app.run(1_000);
+      expect(app.snapshot.pet?.health).toBe('sad');
+    });
+
+    test('is not adopted or renamed unless it is saved', () => {
+      const app = setup();
+      app.repository.failing = true;
+      expect(app.controller.adoptPet('Mochi').ok).toBe(false);
+      expect(app.snapshot.pet).toBeNull();
+      app.repository.failing = false;
+      ok(app.controller.adoptPet('Mochi'));
+      app.repository.failing = true;
+      expect(app.controller.renamePet('Max').ok).toBe(false);
+      expect(app.snapshot.pet?.name).toBe('Mochi');
+    });
+  });
 }

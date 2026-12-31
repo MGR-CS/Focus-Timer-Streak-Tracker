@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, type BrowserWindowConstructorOptions, screen } from 'electron';
 
-const OVERLAY = { width: 340, height: 176, margin: 16 };
+const OVERLAY = { width: 340, widthWithPet: 440, height: 176, margin: 16 };
 
 /** `background` fills the window until its page is drawn. */
 export function createMainWindow(background: string): BrowserWindow {
@@ -21,8 +21,9 @@ export function createMainWindow(background: string): BrowserWindow {
 }
 
 /** The time's-up window: small, above other apps, in the corner of the screen in use. */
-export function createOverlay(background: string): BrowserWindow {
-  const { width, height, margin } = OVERLAY;
+export function createOverlay(background: string, withPet: boolean): BrowserWindow {
+  const { height, margin } = OVERLAY;
+  const width = withPet ? OVERLAY.widthWithPet : OVERLAY.width;
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const window = open('overlay', {
     width,

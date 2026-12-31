@@ -316,6 +316,102 @@ const pageColour = (page: Page) => page.evaluate('getComputedStyle(document.docu
 const MIDNIGHT = 'rgb(22, 31, 44)';
 const RETRO = 'rgb(207, 220, 168)';
 
+/** Gives the app a dog adopted some days ago, none of whose goals were met since. */
+function seedPet(folder: string, daysAgo: number): void {
+  const db = openDatabase(join(folder, 'focus-timer.db'));
+  const now = new Date();
+  const adoptedOn = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo)).toISOString().slice(0, 10);
+  new SqliteRepository(db).adoptPet({ name: 'Mochi', adoptedOn });
+  db.close();
+}
+const dog = (page: Page) => page.getByRole('img', { name: /^Mochi/ });
+/** How much of the picture is painted, which also shows that the sprites loaded. */
+const painted = (page: Page) =>
+  page.evaluate(`(() => {
+    const canvas = document.querySelector('canvas[role=img]');
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return data.filter((value, index) => index % 4 === 3 && value > 0).length;
+  })()`);
+
+test('a dog can be adopted, named and renamed, and stays after a restart', async () => {
+  const folder = dataFolder();
+  const first = await open(folder);
+  await button(first.page, 'Adopt a dog').click();
+  await button(first.page, 'Not now').click();
+  await button(first.page, 'Adopt a dog').click();
+  expect(await button(first.page, 'Adopt').isDisabled()).toBe(true);
+  await first.page.getByLabel('Name').fill('Moci');
+  await button(first.page, 'Adopt').click();
+  await button(first.page, 'Moci').click();
+  await first.page.getByLabel('Name').fill('Mochi');
+  await button(first.page, 'Rename').click();
+  await dog(first.page).waitFor();
+  await expect.poll(() => painted(first.page)).toBeGreaterThan(200);
+  await first.app.close();
+
+  const { page } = await open(folder);
+  await button(page, 'Mochi').waitFor();
+  await button(page, 'Settings').click();
+  await page.getByLabel('Show the dog').uncheck();
+  await button(page, 'Save settings').click();
+  await page.getByText('Settings saved.').waitFor();
+  await button(page, 'Timer').click();
+  expect(await dog(page).count()).toBe(0);
+  expect(await button(page, 'Adopt a dog').count()).toBe(0);
+});
+
+test('missed days show on the dog, and after three a new one can be adopted and named', async () => {
+  for (const [daysAgo, look] of [[2, 'Mochi is sad'], [3, 'Mochi is sick']] as const) {
+    const folder = dataFolder();
+    seedPet(folder, daysAgo);
+    const { app, page } = await open(folder);
+    await button(page, look).waitFor();
+    await app.close();
+  }
+  const folder = dataFolder();
+  seedPet(folder, 30);
+  const { page } = await open(folder);
+  await page.getByRole('img', { name: 'Tombstone of Mochi' }).waitFor();
+  await expect.poll(() => painted(page)).toBeGreaterThan(200);
+  await button(page, 'Adopt a dog').click();
+  expect(await page.getByLabel('Name').inputValue()).toBe('');
+  await page.getByLabel('Name').fill('Kiko');
+  await page.keyboard.press('Enter');
+  await button(page, 'Kiko').waitFor();
+});
+
+test('the ball is there only during a break, can be moved, and the dog also shows in the time is up window', async () => {
+  const folder = dataFolder();
+  seedPet(folder, 0);
+  seedSession(folder, 2_500);
+  const { app, page } = await open(folder);
+  const ball = button(page, 'Ball');
+  const opens = app.waitForEvent('window');
+  await button(page, 'Resume').click();
+  await page.getByText('Focusing').waitFor();
+  expect(await ball.count()).toBe(0);
+  await ball.waitFor();
+  const overlay = await opens;
+  await dog(overlay).waitFor();
+  await expect.poll(() => painted(overlay)).toBeGreaterThan(200);
+
+  const from = (await ball.boundingBox())!;
+  const room = (await page.locator('.room').boundingBox())!;
+  await page.mouse.move(from.x + 10, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(room.x + 60, room.y + 40, { steps: 5 });
+  await page.waitForTimeout(400);
+  const held = (await ball.boundingBox())!;
+  expect(Math.abs(held.x + held.width / 2 - (room.x + 60))).toBeLessThan(6);
+  expect(Math.abs(held.y + held.height / 2 - (room.y + 40))).toBeLessThan(6);
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+  expect((await ball.boundingBox())!.y).toBeGreaterThan(held.y + 40);
+
+  await button(page, 'Skip break').click();
+  await expect.poll(() => ball.count()).toBe(0);
+});
+
 test('a palette shows at once, is kept only when saved, and reaches the time is up window', async () => {
   const folder = dataFolder();
   seedSession(folder, 2_000);

@@ -36,4 +36,8 @@ export interface FocusTimerApi {
 
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<CommandResult>;
+
+  /** When there is no pet, or the last one died. */
+  adoptPet(name: string): Promise<CommandResult>;
+  renamePet(name: string): Promise<CommandResult>;
 }

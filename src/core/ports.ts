@@ -2,10 +2,12 @@
 import type {
   ActiveSessionRow,
   DayRecord,
+  DaysOff,
   Instant,
   LastSession,
   LocalTime,
   LogicalDate,
+  PetRecord,
   Settings,
   TimerState,
 } from './types.js';
@@ -37,10 +39,18 @@ export interface Repository {
 
   /**
    * Save settings. A new daily goal is also applied to `today` and any later
-   * snapshot in the same transaction; earlier days are left alone.
+   * snapshot in the same transaction; earlier days are left alone. Going on
+   * holiday, or hiding the pet, begins days off that last until neither is so.
    */
   saveSettings(settings: Settings, today: LogicalDate): void;
 
   /** Rows of daily_log, oldest first. */
   loadDays(): readonly DayRecord[];
+
+  /** The pet adopted last, alive or not. */
+  loadPet(): PetRecord | null;
+  adoptPet(pet: PetRecord): void;
+  /** Renames the pet adopted last. */
+  renamePet(name: string): void;
+  loadDaysOff(): readonly DaysOff[];
 }
