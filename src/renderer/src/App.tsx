@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Moment, momentBetween } from '../../core/moments.js';
+import { type Moment, momentBetween, timeToEnd } from '../../core/moments.js';
 import type { AppSnapshot, CommandResult, Settings } from '../../core/types.js';
 import { applyTheme } from './applyTheme.js';
 import { LogView } from './LogView.js';
 import { SettingsView } from './SettingsView.js';
 import { Speaker } from './icons.js';
-import { playIfOn, stopEnding } from './playSound.js';
+import { holdAudio, playIfOn, stopEnding } from './playSound.js';
 import { describeTimer, formatClock } from './text.js';
 import { TodoView } from './TodoView.js';
 import { TimerView } from './TimerView.js';
+
+const HOLD_AUDIO_MS = 10_000;
 
 /** Whether the user has answered the end of a session or break, so its sound has done its job. */
 const movedOn = (before: AppSnapshot, after: AppSnapshot, moment: Moment | null): boolean =>
@@ -37,6 +39,8 @@ export function App() {
       // Played here, not in an effect, so it is on time even while minimised.
       const moment = momentBetween(latest, next);
       if (moment !== null && latestSettings.current !== null) playIfOn(moment, latestSettings.current);
+      const left = timeToEnd(next);
+      if (latestSettings.current !== null) holdAudio(left !== null && left <= HOLD_AUDIO_MS, latestSettings.current);
       if (latest !== null && movedOn(latest, next, moment)) stopEnding();
       latest = next;
       setSnapshot(next);

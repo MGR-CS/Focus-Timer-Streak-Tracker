@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { AppSnapshot } from '../core/types.js';
-import { channel, SNAPSHOT_CHANNEL, type FocusTimerApi } from '../shared/ipc.js';
+import { channel, DRAWN_CHANNEL, SNAPSHOT_CHANNEL, type FocusTimerApi } from '../shared/ipc.js';
 
 const call = (name: keyof FocusTimerApi, ...args: unknown[]) => ipcRenderer.invoke(channel(name), ...args);
 
@@ -12,6 +12,7 @@ const api: FocusTimerApi = {
     ipcRenderer.on(SNAPSHOT_CHANNEL, forward);
     return () => ipcRenderer.off(SNAPSHOT_CHANNEL, forward);
   },
+  overlayDrawn: () => ipcRenderer.send(DRAWN_CHANNEL),
   start: (targetMinutes) => call('start', targetMinutes),
   pause: () => call('pause'),
   resume: () => call('resume'),

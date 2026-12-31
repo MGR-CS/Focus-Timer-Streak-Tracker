@@ -140,15 +140,15 @@ test('finishing a session starts a break, meets the goal and fills the log', asy
   await page.evaluate(`window.notes = 0;
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (when) { window.notes++; start.call(this, when); };`);
-  await button(page, 'Resume').click();
   const overlayOpens = app.waitForEvent('window');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.minimize());
+  await button(page, 'Resume').click();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.minimize());
   await expect.poll(() => state(page), { timeout: 10_000 }).toBe('Break');
   // Two notes, played three times over so that it lasts.
   expect(await page.evaluate('window.notes')).toBe(6);
   expect(await clock(page)).toMatch(/^(5:00|4:5\d)$/);
   await (await overlayOpens).close();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.restore());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.restore());
   await page.getByText('Daily goal met').waitFor();
   await page.getByText('1 of 1 session').waitFor();
   await page.getByText('Streak: 1 day').waitFor();
@@ -211,9 +211,8 @@ test("closing the time's-up window leaves the break running, and closing the app
   const again = dataFolder();
   seedSession(again, 2_000);
   const second = await open(again);
-  opens = second.app.waitForEvent('window');
   await button(second.page, 'Resume').click();
-  await opens;
+  await expect.poll(async () => (await overlayWindow(second.app))?.visible, { timeout: 8_000 }).toBe(true);
   const gone = new Promise((resolve) => second.app.process().once('exit', resolve));
   await second.app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()
@@ -223,6 +222,56 @@ test("closing the time's-up window leaves the break running, and closing the app
   await gone;
 });
 
+test("the time's-up window is made ready unseen, and appears with its contents drawn", async () => {
+  const folder = dataFolder();
+  seedSession(folder, 4_000);
+  const { app, page } = await open(folder);
+  await app.evaluate(({ app: electron }) => {
+    electron.on('browser-window-created', (_event, window) => {
+      window.once('show', () => {
+        void window.webContents.executeJavaScript('document.body.innerText').then((text: string) => {
+          (globalThis as { atShow?: string }).atShow = text;
+        });
+      });
+    });
+  });
+  await button(page, 'Resume').click();
+  await expect.poll(async () => (await overlayWindow(app))?.visible).toBe(false);
+  await button(page, 'Pause').click();
+  await expect.poll(() => overlayWindow(app)).toBeNull();
+  await button(page, 'Resume').click();
+  await expect.poll(async () => (await overlayWindow(app))?.visible, { timeout: 8_000 }).toBe(true);
+  await expect.poll(() => app.evaluate(() => (globalThis as { atShow?: string }).atShow)).toContain('Session done');
+});
+
+test("colours changed just before the end reach the time's-up window", async () => {
+  const folder = dataFolder();
+  seedSession(folder, 8_000);
+  const { app, page } = await open(folder);
+  await button(page, 'Resume').click();
+  await expect.poll(async () => (await overlayWindow(app))?.visible).toBe(false);
+  const colour = "getComputedStyle(document.documentElement).getPropertyValue('--page')";
+  const before = await page.evaluate(colour);
+  const prepared = app.windows().find((each) => each.url().includes('overlay'))!;
+  await expect.poll(() => prepared.evaluate(colour)).toBe(before);
+  await page.evaluate("focusTimer.getSettings().then((saved) => focusTimer.saveSettings({ ...saved, palette: 'retro' }))");
+  await expect.poll(async () => (await overlayWindow(app))?.visible, { timeout: 12_000 }).toBe(true);
+  const overlay = app.windows().find((each) => each.url().includes('overlay'))!;
+  await page.reload(); // so that it reads the saved colours too
+  await expect.poll(() => page.evaluate(colour)).not.toBe(before);
+  expect(await overlay.evaluate(colour)).toBe(await page.evaluate(colour));
+});
+
+test('covered windows are not held back', async () => {
+  const { app } = await open(dataFolder());
+  const switches = await app.evaluate(({ app: electron }) => [
+    electron.commandLine.hasSwitch('disable-renderer-backgrounding'),
+    electron.commandLine.hasSwitch('disable-backgrounding-occluded-windows'),
+    electron.commandLine.getSwitchValue('disable-features').includes('CalculateNativeWinOcclusion'),
+  ]);
+  expect(switches).toEqual([true, true, true]);
+});
+
 test('a break can be paused and resumed', async () => {
   const folder = dataFolder();
   seedSession(folder, 1_500);
@@ -230,11 +279,48 @@ test('a break can be paused and resumed', async () => {
   await button(page, 'Resume').click();
   await button(page, 'Pause break').click();
   await page.getByText('Break paused', { exact: true }).waitFor();
+  // Starting the next session is offered only once the break is over.
+  expect(await button(page, 'Start session').count()).toBe(0);
   const frozen = await clock(page);
   await page.waitForTimeout(2_200);
   expect(await clock(page)).toBe(frozen);
   await button(page, 'Resume break').click();
   await expect.poll(() => clock(page), { timeout: 4_000 }).not.toBe(frozen);
+  expect(await state(page)).toBe('Break');
+});
+
+test.each([true, false])("a break can be paused and resumed from the time's-up window, dog: %s", async (withDog) => {
+  const folder = dataFolder();
+  if (withDog) seedPet(folder, 0);
+  seedSession(folder, 4_000);
+  const { app, page } = await open(folder);
+  await page.evaluate("focusTimer.addTask({ name: 'Read the long chapter on time series and take notes', minutes: null, repeatDays: 0 }, null)");
+  if (withDog) await page.evaluate('focusTimer.selectTask(1)');
+  await button(page, 'Resume').click();
+  await expect.poll(async () => (await overlayWindow(app))?.visible, { timeout: 8_000 }).toBe(true);
+  const overlay = app.windows().find((each) => each.url().includes('overlay'))!;
+  await button(overlay, 'Pause break').click();
+  await overlay.getByText('Break paused:').waitFor();
+  await expect.poll(() => state(page)).toBe('Break paused');
+
+  // The longest wording: every button on one line and inside the window, with the dog above them.
+  await button(overlay, 'Resume break').waitFor();
+  const boxes = await overlay.evaluate(`[...document.querySelectorAll('.controls button')].map((each) => {
+    const { top, right } = each.getBoundingClientRect(); return { top, right }; })`) as { top: number; right: number }[];
+  expect(new Set(boxes.map(({ top }) => top)).size).toBe(1);
+  expect(Math.max(...boxes.map(({ right }) => right))).toBeLessThanOrEqual((await overlay.evaluate('innerWidth') as number) - 20);
+  const [dogLeft, dogBottom] = await overlay.evaluate(`(() => { const dog = document.querySelector('canvas')?.getBoundingClientRect();
+    return dog ? [dog.left, dog.bottom] : [Infinity, 0]; })()`) as [number, number];
+  expect(dogBottom).toBeLessThanOrEqual(boxes[0]!.top + 1);
+  // Headings are measured as text, being as wide as the window; a long task name is cut short.
+  const textRight = await overlay.evaluate(`Math.max(...[...document.querySelectorAll('.overlay h1, .overlay p')].map((each) => {
+    const range = document.createRange(); range.selectNodeContents(each); return range.getBoundingClientRect().right; }),
+    document.querySelector('.tick')?.getBoundingClientRect().right ?? 0)`);
+  expect(textRight).toBeLessThan(dogLeft);
+  if (process.env.SHOTS) await overlay.screenshot({ path: `${process.env.SHOTS}/overlay-${withDog}.png` });
+
+  await button(overlay, 'Resume break').click();
+  await button(overlay, 'Pause break').waitFor();
   expect(await state(page)).toBe('Break');
 });
 

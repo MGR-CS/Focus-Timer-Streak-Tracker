@@ -1,17 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, type BrowserWindow, dialog, ipcMain, powerMonitor, session } from 'electron';
-import { overlayAfter } from '../core/moments.js';
+import { overlayAfter, timeToEnd } from '../core/moments.js';
 import { petIsShown } from '../core/pet/pet.js';
 import { resolveTheme } from '../core/theme/theme.js';
 import { TimerController } from '../core/timer/controller.js';
-import { type AppSnapshot, TICK_INTERVAL_MS } from '../core/types.js';
-import { channel, SNAPSHOT_CHANNEL } from '../shared/ipc.js';
+import { type AppSnapshot, type Settings, TICK_INTERVAL_MS } from '../core/types.js';
+import { channel, DRAWN_CHANNEL, SNAPSHOT_CHANNEL } from '../shared/ipc.js';
 import { AppHost } from './appHost.js';
 import { openDatabase } from './persistence/database.js';
 import { SqliteRepository } from './persistence/sqliteRepository.js';
 import { SystemClock } from './systemClock.js';
-import { createMainWindow, createOverlay } from './windows.js';
+import { TimeUpWindow } from './timeUpWindow.js';
+import { createMainWindow } from './windows.js';
+
+/** How long before the end the time's-up window is made ready. */
+const PREPARE_MS = 30_000;
+
+// Chromium holds back windows that others cover, which made the end of a session late and its window empty.
+for (const name of ['disable-renderer-backgrounding', 'disable-backgrounding-occluded-windows', 'disable-background-timer-throttling']) {
+  app.commandLine.appendSwitch(name);
+}
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 // Two copies must never run the same timer.
 if (!app.requestSingleInstanceLock()) {
@@ -22,10 +32,11 @@ if (!app.requestSingleInstanceLock()) {
 
 function launch(): void {
   let window: BrowserWindow | null = null;
-  let overlay: BrowserWindow | null = null;
   let latest: AppSnapshot | null = null;
+  let shownWith: Settings | null = null;
   let host: AppHost;
   let background: () => string;
+  const overlay = new TimeUpWindow(() => background());
   let closeDatabase: () => void;
 
   const path = join(app.getPath('userData'), 'focus-timer.db');
@@ -36,20 +47,23 @@ function launch(): void {
     const controller = new TimerController({ clock: new SystemClock(), repository, newId: randomUUID });
     background = () => resolveTheme(controller.getSettings()).page;
     host = new AppHost(controller, repository, (snapshot) => {
-      for (const target of [window, overlay]) target?.webContents.send(SNAPSHOT_CHANNEL, snapshot);
+      window?.webContents.send(SNAPSHOT_CHANNEL, snapshot);
+      overlay.send(SNAPSHOT_CHANNEL, snapshot);
 
-      const wanted = overlayAfter(overlay !== null, latest, snapshot) && controller.getSettings().overlayEnabled;
+      const settings = controller.getSettings();
+      const left = timeToEnd(snapshot);
+      // One made ready with the old settings would appear in the old colours.
+      if (settings !== shownWith && !overlay.isOpen) overlay.close();
+      shownWith = settings;
+      if (settings.overlayEnabled && overlayAfter(overlay.isOpen, latest, snapshot)) {
+        overlay.open({
+          pet: petIsShown(snapshot.pet, settings),
+          task: snapshot.currentTaskId !== null,
+          onBreak: snapshot.breakRemainingMs !== null,
+        });
+      } else if (settings.overlayEnabled && left !== null && left <= PREPARE_MS) overlay.prepare();
+      else overlay.close();
       latest = snapshot;
-      if (!wanted) overlay?.destroy();
-      else if (overlay === null) {
-        overlay = createOverlay(
-          background(),
-          petIsShown(snapshot.pet, controller.getSettings()),
-          snapshot.currentTaskId !== null,
-        );
-        // Also how the window's own close button works: it simply closes itself.
-        overlay.on('closed', () => (overlay = null));
-      } else overlay.moveTop();
     });
   } catch (error) {
     // Never repair or replace the file: it may hold the only copy of the log.
@@ -62,6 +76,8 @@ function launch(): void {
   for (const [name, answer] of Object.entries(host.api)) {
     ipcMain.handle(channel(name), (_event, ...args: unknown[]) => (answer as (...a: unknown[]) => unknown)(...args));
   }
+
+  ipcMain.on(DRAWN_CHANNEL, () => overlay.drawn());
 
   const ticking = setInterval(() => host.tick(), TICK_INTERVAL_MS);
   powerMonitor.on('suspend', () => host.pauseIfRunning('SUSPEND'));

@@ -261,6 +261,9 @@ th { font-weight: 400; color: var(--quiet); text-align: left; }
 .overlay-page button { -webkit-app-region: no-drag; }
 .overlay { height: 100vh; border: var(--px) solid var(--edge); }
 .overlay canvas { position: absolute; right: 20px; bottom: 20px; }
+/* A break has three buttons, so the dog lies on top of them. */
+.overlay.break canvas { bottom: 74px; }
 .overlay .tick { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+.overlay.break:has(canvas) .tick { max-width: calc(100% - 160px); }
 .overlay .tick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overlay h1 { font-size: 1.6rem; line-height: 1.3; }

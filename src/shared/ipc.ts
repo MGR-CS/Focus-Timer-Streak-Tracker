@@ -5,6 +5,7 @@
 import type { AppSnapshot, CommandResult, DayRecord, LogicalDate, Settings, TaskDraft, TimerState } from '../core/types.js';
 
 export const SNAPSHOT_CHANNEL = 'focus-timer:snapshot';
+export const DRAWN_CHANNEL = 'focus-timer:drawn';
 export const channel = (name: string): string => `focus-timer:call:${name}`;
 
 export interface SessionLogEntry {
@@ -31,6 +32,8 @@ export interface DoneTask {
 export interface FocusTimerApi {
   getSnapshot(): Promise<AppSnapshot>;
   onSnapshot(listener: (snapshot: AppSnapshot) => void): () => void;
+  /** The time's-up window has drawn the latest snapshot, so it may be shown. */
+  overlayDrawn(): void;
 
   /** From IDLE or COMPLETED; during a break this ends the break. */
   start(targetMinutes: number): Promise<CommandResult>;

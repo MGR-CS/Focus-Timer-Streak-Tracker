@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { momentBetween, overlayAfter } from '../../src/core/moments.js';
+import { momentBetween, overlayAfter, timeToEnd } from '../../src/core/moments.js';
 import type { AppSnapshot, TimerState } from '../../src/core/types.js';
 import { at, day, minutes, paused, running, session } from './support/builders.js';
 
@@ -43,6 +43,13 @@ describe('momentBetween', () => {
   ])('%s', (_name, before, after, moment) => {
     expect(momentBetween(before, after)).toBe(moment);
   });
+});
+
+test('timeToEnd is known only while something counts down', () => {
+  expect(timeToEnd(left(20_000))).toBe(20_000);
+  expect(timeToEnd(snapshot(finished, 9_000))).toBe(9_000);
+  expect(timeToEnd({ ...snapshot(finished, 9_000), breakPaused: true })).toBeNull();
+  for (const timer of [finished, stopped, paused(), { status: 'IDLE' } as const]) expect(timeToEnd(snapshot(timer))).toBeNull();
 });
 
 describe('overlayAfter', () => {

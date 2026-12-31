@@ -5,7 +5,7 @@ import type { SqliteRepository } from './persistence/sqliteRepository.js';
 
 /** What the main process answers for each call the window can make. */
 export type HostApi = {
-  [Name in Exclude<keyof FocusTimerApi, 'onSnapshot'>]: (
+  [Name in Exclude<keyof FocusTimerApi, 'onSnapshot' | 'overlayDrawn'>]: (
     ...args: Parameters<FocusTimerApi[Name]>
   ) => Awaited<ReturnType<FocusTimerApi[Name]>>;
 };

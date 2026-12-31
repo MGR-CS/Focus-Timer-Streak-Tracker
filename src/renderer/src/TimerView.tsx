@@ -104,6 +104,19 @@ export function TimerView({ snapshot, settings, run }: Props) {
               Stop
             </button>
           </div>
+        ) : breakRemainingMs !== null ? (
+          <div className="controls">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void run(breakPaused ? api.resumeBreak() : api.pauseBreak())}
+            >
+              {breakPaused ? 'Resume break' : 'Pause break'}
+            </button>
+            <button type="button" onClick={() => void run(api.skipBreak())}>
+              Skip break
+            </button>
+          </div>
         ) : (
           <form
             className="controls"
@@ -126,21 +139,10 @@ export function TimerView({ snapshot, settings, run }: Props) {
               />
               minutes
             </label>
-            {breakRemainingMs !== null ? (
-              <>
-                <button type="button" onClick={() => void run(breakPaused ? api.resumeBreak() : api.pauseBreak())}>
-                  {breakPaused ? 'Resume break' : 'Pause break'}
-                </button>
-                <button type="button" onClick={() => void run(api.skipBreak())}>
-                  Skip break
-                </button>
-              </>
-            ) : (
-              ended && (
-                <button type="button" onClick={() => void run(api.acknowledge())}>
-                  Done
-                </button>
-              )
+            {ended && (
+              <button type="button" onClick={() => void run(api.acknowledge())}>
+                Done
+              </button>
             )}
             {!lengthOk && <p>Enter a whole number of minutes from 1 to 600.</p>}
           </form>

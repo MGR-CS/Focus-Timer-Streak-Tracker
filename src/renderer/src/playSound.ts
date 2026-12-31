@@ -55,7 +55,27 @@ export function playIfOn(sound: Sound, settings: Settings): void {
 }
 
 let context: AudioContext | null = null;
-let playing = 0;
+/** Sounds playing or loading. */
+let busy = 0;
+let held = false;
+
+/** Keeps the audio device awake, because waking it can delay a sound. For the last moments before an ending. */
+export function holdAudio(hold: boolean, settings: Settings): void {
+  const wanted = hold && !settings.soundMuted && settings.soundEnds;
+  if (wanted === held) return;
+  held = wanted;
+  if (!wanted) {
+    rest();
+    return;
+  }
+  wake();
+  for (const id of [settings.sessionSound, settings.breakSound]) if (id !== 'chime') void load(id);
+}
+
+/** A running context keeps the audio device busy, so it is stopped once nothing needs it. */
+function rest(): void {
+  if (busy === 0 && !held) void context?.suspend();
+}
 /** What an ending is made of, so that it can be cut short. Replaced whenever another begins. */
 let ending: AudioScheduledSourceNode[] = [];
 
@@ -73,8 +93,13 @@ export function playEnding(id: SoundId, moment: Ending, volume: number): void {
     return;
   }
   const mine = ending;
+  busy++;
   void load(id).then((buffer) => {
-    if (ending !== mine) return; // stopped or replaced while it loaded
+    busy--;
+    if (ending !== mine) { // stopped or replaced while it loaded
+      rest();
+      return;
+    }
     const audio = wake();
     const source = new AudioBufferSourceNode(audio, { buffer });
     source.connect(new GainNode(audio, { gain: volume / 100 })).connect(audio.destination);
@@ -100,11 +125,11 @@ function wake(): AudioContext {
   return context;
 }
 
-/** A running context keeps the audio device busy, so rest it once nothing plays. */
 function track<Source extends AudioScheduledSourceNode>(source: Source): Source {
-  playing++;
+  busy++;
   source.addEventListener('ended', () => {
-    if (--playing === 0) void context?.suspend();
+    busy--;
+    rest();
   });
   return source;
 }

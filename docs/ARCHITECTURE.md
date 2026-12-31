@@ -110,7 +110,8 @@ src/
     systemClock.ts              implements Clock
     appHost.ts                  commands in, snapshots out; no Electron
     index.ts                    start-up and quitting
-    windows.ts                  the main window and the time's-up window
+    windows.ts                  how the two windows are made
+    timeUpWindow.ts             when the time's-up window is made ready, shown and closed
   preload/index.ts              exposes FocusTimerApi to the window
   renderer/src/                 React
     App, TimerView, DayProgress, LogView, SettingsView, AppearanceSettings
@@ -270,6 +271,7 @@ memory on Windows will differ.
   through a break is silent.
   - The user picks what plays when a session ends and when a break does. Each choice lasts 4 to
     5 seconds, and stops as soon as the user moves on, for example by skipping the break.
+  - The audio device is kept awake for the last 10 seconds, because waking it takes time.
   - The chime is made on the spot and played three times: two falling notes for a session, two
     rising for a break, four rising for a cycle. The short sounds are made the same way.
   - The other choices are files from the Android Open Source Project, under the Apache License
@@ -279,6 +281,11 @@ memory on Windows will differ.
 - **The time's-up window** is an ordinary window of this app, not a Windows notification.
   It opens without taking the keyboard and closes when the timer moves on. It may not
   appear over some full-screen games.
+  - It is made ready unseen 30 seconds before the end, and shown once it says that its
+    contents are drawn, or after 1.5 seconds at the latest. Opening it at the end left it
+    empty for a while on a busy computer.
+- **Covered windows keep working.** Chromium slows down windows that others cover, for example
+  a video, which made the box and the sound late. `index.ts` and `windows.ts` switch that off.
 - **The month name** opens a picker: a year of months, with the arrows moving by a year.
 - **Calendar shades** go by thirds of the goal. The last shade and the tick mark appear only
   when the goal was met.

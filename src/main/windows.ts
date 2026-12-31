@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, type BrowserWindowConstructorOptions, screen } from 'electron';
 
-const OVERLAY = { width: 340, widthWithPet: 440, height: 176, heightWithTask: 212, margin: 16 };
+const OVERLAY = { width: 340, wideWidth: 440, height: 176, heightWithTask: 212, margin: 16 };
 
 /** `background` fills the window until its page is drawn. */
 export function createMainWindow(background: string): BrowserWindow {
@@ -20,17 +20,11 @@ export function createMainWindow(background: string): BrowserWindow {
   return window;
 }
 
-/** The time's-up window: small, above other apps, in the corner of the screen in use. */
-export function createOverlay(background: string, withPet: boolean, withTask: boolean): BrowserWindow {
-  const { margin } = OVERLAY;
-  const height = withTask ? OVERLAY.heightWithTask : OVERLAY.height;
-  const width = withPet ? OVERLAY.widthWithPet : OVERLAY.width;
-  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+/** The time's-up window, not shown yet. */
+export function createOverlay(background: string): BrowserWindow {
   const window = open('overlay', {
-    width,
-    height,
-    x: workArea.x + workArea.width - width - margin,
-    y: workArea.y + workArea.height - height - margin,
+    width: OVERLAY.width,
+    height: OVERLAY.height,
     title: 'Time is up - Focus Timer',
     frame: false,
     resizable: false,
@@ -41,9 +35,28 @@ export function createOverlay(background: string, withPet: boolean, withTask: bo
     backgroundColor: background,
   });
   window.setAlwaysOnTop(true, 'screen-saver');
-  // Shown without focus, so that typing in another app carries on there.
-  window.once('ready-to-show', () => window.showInactive());
   return window;
+}
+
+export interface OverlayContents {
+  readonly pet: boolean;
+  readonly task: boolean;
+  /** Has a button more. */
+  readonly onBreak: boolean;
+}
+
+/** Sized for its contents, in the corner of the screen in use. */
+export function placeOverlay(window: BrowserWindow, contents: OverlayContents): void {
+  const { margin } = OVERLAY;
+  const width = contents.pet || contents.onBreak ? OVERLAY.wideWidth : OVERLAY.width;
+  const height = contents.task ? OVERLAY.heightWithTask : OVERLAY.height;
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  window.setBounds({
+    x: workArea.x + workArea.width - width - margin,
+    y: workArea.y + workArea.height - height - margin,
+    width,
+    height,
+  });
 }
 
 function open(page: 'index' | 'overlay', options: BrowserWindowConstructorOptions): BrowserWindow {
@@ -57,6 +70,8 @@ function open(page: 'index' | 'overlay', options: BrowserWindowConstructorOption
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // Time must be up on time, also behind other windows.
+      backgroundThrottling: false,
     },
   });
 

@@ -28,6 +28,12 @@ export function momentBetween(before: AppSnapshot | null, after: AppSnapshot): M
   return null;
 }
 
+/** Time until the session or break under way ends, or null if none is counting down. */
+export function timeToEnd({ timer, breakRemainingMs, breakPaused }: AppSnapshot): number | null {
+  if (timer.status === 'RUNNING') return timer.session.targetMs - timer.session.elapsedMs;
+  return breakPaused ? null : breakRemainingMs;
+}
+
 /** Whether the time's-up window should be open. Closing it by hand is up to the caller. */
 export function overlayAfter(open: boolean, before: AppSnapshot | null, after: AppSnapshot): boolean {
   const moment = momentBetween(before, after);
